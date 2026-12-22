@@ -602,4 +602,175 @@ elif menu == "🔍 Olheiros (Cadastro)":
             pot_in = cx4.number_input("Potencial", 1, 99, int(jog_dados.get('Potencial', 85)))
 
             cx5, cx6 = st.columns(2)
-            valor_in = cx5.number_input("Valor (€
+            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(jog_dados.get('Valor (€M)', 10.0)))
+            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(jog_dados.get('Salário (€k/mês)', 50.0)))
+
+        with st.expander("📈 Estatísticas da Temporada", expanded=False):
+            cs1, cs2 = st.columns(2)
+            gols_in = cs1.number_input("Gols", 0, value=int(jog_dados.get('Gols', 0)))
+            asts_in = cs2.number_input("Assistências", 0, value=int(jog_dados.get('Assistências', 0)))
+
+            cs3, cs4 = st.columns(2)
+            jogos_in = cs3.number_input("Jogos", 0, value=int(jog_dados.get('Jogos', 0)))
+            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(jog_dados.get('Jogos sem sofrer gols', 0)))
+
+            cs5, cs6 = st.columns(2)
+            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(jog_dados.get('Cartões Amarelos', 0)))
+            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(jog_dados.get('Cartões Vermelhos', 0)))
+
+            participacoes_calc = int(gols_in) + int(asts_in)
+            st.metric("Participações em Gols (Auto)", participacoes_calc)
+
+        attrs_val = {}
+        with st.expander("⚙️ Atributos Técnicos/Físicos (Numérico)", expanded=False):
+            st.markdown("**Principais (Posição)**")
+            principais = SUGESTOES_POSICAO[pos_in]
+            for i in range(0, len(principais), 2):
+                cols_p = st.columns(2)
+                for j, a in enumerate(principais[i:i+2]):
+                    val_p = int(pd.to_numeric(jog_dados.get(a, ovr_in), errors='coerce') or ovr_in)
+                    attrs_val[a] = cols_p[j].number_input(a, 0, 99, max(0, min(99, val_p)), key=f"p_{a}")
+
+            st.markdown("**Secundários**")
+            secundarios = [a for a in TODOS_ATRIBUTOS if a not in principais]
+            for i in range(0, len(secundarios), 2):
+                cols_s = st.columns(2)
+                for j, a in enumerate(secundarios[i:i+2]):
+                    padrao_s = max(1, int(ovr_in) - 10)
+                    val_s = int(pd.to_numeric(jog_dados.get(a, padrao_s), errors='coerce') or padrao_s)
+                    attrs_val[a] = cols_s[j].number_input(a, 0, 99, max(0, min(99, val_s)), key=f"c_{a}")
+
+        if st.button("💾 Salvar Atleta", type="primary", use_container_width=True):
+            if nome_in:
+                with st.spinner("Salvando..."):
+                    dados_completos = {a: 50 for a in TODOS_ATRIBUTOS}
+                    dados_completos.update(attrs_val)
+                    dados_completos.update({
+                        'Nome': nome_in, 'Status': status_in, 'Posição': pos_in,
+                        'Idade': idade_in, 'OVR': ovr_in, 'OVR Inicial': ovr_ini_in,
+                        'Potencial': pot_in, 'Valor (€M)': valor_in, 'Salário (€k/mês)': salario_in,
+                        'Gols': gols_in, 'Assistências': asts_in, 'Jogos': jogos_in,
+                        'Jogos sem sofrer gols': sem_gols_in,
+                        'Cartões Amarelos': amarelos_in, 'Cartões Vermelhos': vermelhos_in,
+                        'Participações em Gols': int(gols_in) + int(asts_in)
+                    })
+                    df_novo = df_atual.drop(columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore').copy()
+                    if not df_novo.empty:
+                        df_novo = df_novo[df_novo['Nome'] != nome_in]
+                    df_novo = pd.concat([df_novo, pd.DataFrame([dados_completos])], ignore_index=True)
+                    df_novo = calcular_participacoes(df_novo)
+                    if salvar_aba("Jogadores", df_novo):
+                        st.success("✅ Salvo!")
+                        st.rerun()
+
+    with tab_comparacao:
+        if not df_atual.empty and len(df_atual) > 1:
+            j1 = st.selectbox("Jogador 1:", df_atual['Nome'].unique(), index=0)
+            j2 = st.selectbox("Jogador 2:", df_atual['Nome'].unique(), index=1)
+            d1, d2 = df_atual[df_atual['Nome'] == j1].iloc[0], df_atual[df_atual['Nome'] == j2].iloc[0]
+            atts_c = SUGESTOES_POSICAO[d1['Posição']]
+
+            fig_c = go.Figure()
+            fig_c.add_trace(go.Scatterpolar(r=[d1.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j1, line_color="#38BDF8"))
+            fig_c.add_trace(go.Scatterpolar(r=[d2.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j2, line_color="#22C55E"))
+            fig_c.update_layout(template="plotly_dark", polar=dict(radialaxis=dict(visible=True, range=[0, 99])),
+                                margin=dict(l=20, r=20, t=20, b=20), paper_bgcolor='rgba(0,0,0,0)')
+            st.plotly_chart(fig_c, use_container_width=True)
+        else:
+            st.warning("Adicione pelo menos 2 jogadores.")
+
+# ==========================================
+# PÁGINA 6: TÁTICA E TREINO
+# ==========================================
+elif menu == "🎯 Tática e Treino":
+    st.subheader("🎯 Inteligência Tática")
+
+    if not df_atual.empty:
+        sel = st.selectbox("Selecione o Atleta:", df_atual['Nome'].unique())
+        d = df_atual[df_atual['Nome'] == sel].iloc[0]
+
+        # Cartão resumo do atleta selecionado
+        render_player_card(d)
+
+        tab_t, tab_tr = st.tabs(["🧩 Função Ideal", "📈 Treino"])
+
+        with tab_t:
+            funcoes_possiveis = FUNCOES_TATICAS.get(d['Posição'], {})
+            if funcoes_possiveis:
+                notas_funcoes = {f: sum([d.get(a, 0) for a in atts]) / len(atts) for f, atts in funcoes_possiveis.items()}
+                funcoes_ordenadas = sorted(notas_funcoes.items(), key=lambda x: x[1], reverse=True)
+                st.success(f"**Sugestão:** {funcoes_ordenadas[0][0]} ({funcoes_ordenadas[0][1]:.1f}/99)")
+                with st.expander("Outras funções"):
+                    for func, nota in funcoes_ordenadas[1:]:
+                        st.write(f"- {func}: {nota:.1f}")
+
+            st.markdown("##### Adequação ao Time")
+            fits = {e: round(sum([d.get(a, 0) for a in atts]) / len(atts), 1) for e, atts in ESTILOS_TATICOS.items()}
+            fit_df = pd.DataFrame(list(fits.items()), columns=['Estilo', 'Fit %'])
+            fig_fit = px.bar(fit_df, x='Fit %', y='Estilo', orientation='h', color='Fit %', color_continuous_scale='Blues', range_x=[0, 100])
+            fig_fit.update_layout(template="plotly_dark", height=300, margin=dict(l=0, r=0, t=20, b=0),
+                                  paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(17,24,39,0.6)')
+            st.plotly_chart(fig_fit, use_container_width=True)
+
+        with tab_tr:
+            estilo = st.selectbox("Estilo de Treino:", list(ESTILOS_TATICOS.keys()))
+            alvo_atts = ESTILOS_TATICOS[estilo]
+            fig = go.Figure()
+            fig.add_trace(go.Scatterpolar(r=[d.get(a, 0) for a in alvo_atts], theta=alvo_atts, fill='toself', name='Atual', line_color="#38BDF8"))
+            fig.add_trace(go.Scatterpolar(r=[d['Potencial']] * len(alvo_atts), theta=alvo_atts, line_dash='dash', name='Teto', line_color="#64748B"))
+            fig.update_layout(template="plotly_dark", polar=dict(radialaxis=dict(visible=True, range=[0, 99])),
+                              margin=dict(l=20, r=20, t=20, b=20), paper_bgcolor='rgba(0,0,0,0)')
+            st.plotly_chart(fig, use_container_width=True)
+            st.markdown("**Gaps para evoluir:**")
+            for a in alvo_atts:
+                val, meta = int(d.get(a, 0)), int(d['Potencial'])
+                if val < meta:
+                    st.progress(max(0, min(100, val)), text=f"{a}: {val}/{meta}")
+    else:
+        st.warning("Banco de dados vazio.")
+
+# ==========================================
+# PÁGINA 7: RANKING DA TEMPORADA
+# ==========================================
+elif menu == "📊 Ranking da Temporada":
+    st.subheader("📊 Ranking do Elenco")
+
+    if not df_atual.empty:
+        col_f1, col_f2 = st.columns(2)
+        pos_ranking = col_f1.selectbox("Posição:", ["Todos"] + list(SUGESTOES_POSICAO.keys()))
+        metrica_ranking = col_f2.selectbox("Métrica:", METRICAS_RANKING)
+
+        df_rank = df_atual[df_atual['Status'] == 'Meu Elenco'].copy()
+        if pos_ranking != "Todos":
+            df_rank = df_rank[df_rank['Posição'] == pos_ranking]
+
+        if not df_rank.empty:
+            top5 = df_rank.sort_values(by=metrica_ranking, ascending=False).head(5)
+            fig_rank = px.bar(top5, x='Nome', y=metrica_ranking, text=metrica_ranking)
+            fig_rank.update_traces(marker_color='#22C55E', textposition='outside')
+            fig_rank.update_layout(template="plotly_dark", height=300, margin=dict(l=0, r=0, t=20, b=0),
+                                   paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(17,24,39,0.6)')
+            st.plotly_chart(fig_rank, use_container_width=True)
+        else:
+            st.warning("Nenhum dado encontrado.")
+    else:
+        st.info("Banco de dados vazio.")
+
+# ==========================================
+# PÁGINA 8: BANCO DE DADOS (CONFIG)
+# ==========================================
+elif menu == "⚙️ Ajustes (Banco)":
+    st.subheader("⚙️ Nuvem (Sheets)")
+
+    if not df_atual.empty:
+        st.success("✅ Conectado ao Database_Scout")
+        jogador_excluir = st.selectbox("Remover jogador:", df_atual['Nome'].unique())
+        if st.button("🗑️ Excluir Definitivamente", type="primary", use_container_width=True):
+            df_novo = df_atual[df_atual['Nome'] != jogador_excluir].drop(
+                columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore'
+            )
+            if salvar_aba("Jogadores", df_novo):
+                st.success("Removido!")
+                st.rerun()
+    else:
+        st.info("Banco de dados vazio.")
