@@ -7,29 +7,103 @@ from google.oauth2.service_account import Credentials
 from gspread_dataframe import set_with_dataframe, get_as_dataframe
 import json
 
-# 1. LAYOUT MOBILE-FIRST
+# 1. LAYOUT MOBILE-FIRST (DARK MODE)
 st.set_page_config(page_title="ProScout Mobile", layout="centered", page_icon="📱")
 
-# --- ESTILIZAÇÃO VISUAL (Mobile-Friendly) ---
+# --- ESTILIZAÇÃO VISUAL (Dark Mode + Mobile-Friendly) ---
 st.markdown("""
     <style>
+    .stApp {
+        background-color: #0B1120;
+        color: #E2E8F0;
+    }
+    section[data-testid="stSidebar"] {
+        background-color: #0F172A;
+        border-right: 1px solid #1E293B;
+    }
     div[data-testid="metric-container"] {
-        background-color: #FFFFFF;
-        border: 1px solid #E2E8F0;
+        background-color: #111827;
+        border: 1px solid #1E293B;
         padding: 10px 12px;
         border-radius: 10px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.06);
-        border-left: 4px solid #2E7D32;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        border-left: 4px solid #22C55E;
     }
     div[data-testid="metric-container"] label {
-        color: #64748B !important;
+        color: #94A3B8 !important;
         font-weight: 600;
-        font-size: 0.8rem;
+        font-size: 0.78rem;
     }
     div[data-testid="metric-container"] div {
-        color: #0F172A !important;
-        font-size: 1.35rem !important;
+        color: #F8FAFC !important;
+        font-size: 1.3rem !important;
         font-weight: 700;
+    }
+    .player-card {
+        background: linear-gradient(135deg, #111827 0%, #0F172A 65%, #132A24 100%);
+        border: 1px solid #1F2937;
+        border-left: 5px solid #22C55E;
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin: 8px 0 14px 0;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+    .player-card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 10px;
+    }
+    .player-name {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: #F8FAFC;
+        line-height: 1.2;
+    }
+    .player-meta {
+        font-size: 0.82rem;
+        color: #94A3B8;
+        margin-top: 2px;
+    }
+    .player-ovr-badge {
+        background-color: #16A34A;
+        color: #FFFFFF;
+        font-weight: 800;
+        font-size: 1.15rem;
+        padding: 6px 12px;
+        border-radius: 10px;
+        text-align: center;
+        min-width: 62px;
+    }
+    .player-ovr-sub {
+        display: block;
+        font-size: 0.62rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        opacity: 0.9;
+    }
+    .player-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+    }
+    .player-chip {
+        background-color: rgba(15, 23, 42, 0.85);
+        border: 1px solid #1E293B;
+        border-radius: 8px;
+        padding: 7px 8px;
+    }
+    .player-chip-label {
+        font-size: 0.68rem;
+        color: #94A3B8;
+        text-transform: uppercase;
+    }
+    .player-chip-val {
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: #F1F5F9;
+        margin-top: 1px;
     }
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
@@ -39,7 +113,7 @@ st.markdown("""
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
     .block-container {
-        padding-top: 1.5rem;
+        padding-top: 1.4rem;
         padding-bottom: 2rem;
         padding-left: 0.8rem;
         padding-right: 0.8rem;
@@ -185,6 +259,67 @@ FUNCOES_TATICAS = {
     "Centroavante": {"Falso 9": ["Passe Curto", "Visão", "Controle de Bola", "Drible"], "Homem Alvo": ["Força", "Impulsão", "Cabeceio", "Posicionamento"], "Atacante Avançado": ["Velocidade", "Agilidade", "Finalização", "Posicionamento"], "Centroavante Fixo": ["Finalização", "Cabeceio", "Força", "Posicionamento"]}
 }
 
+def obter_funcao_ideal(row):
+    funcoes_possiveis = FUNCOES_TATICAS.get(row.get('Posição', ''), {})
+    if not funcoes_possiveis:
+        return "Polivalente", 0.0
+    notas = {f: sum([row.get(a, 0) for a in atts]) / len(atts) for f, atts in funcoes_possiveis.items()}
+    melhor_func, melhor_nota = sorted(notas.items(), key=lambda x: x[1], reverse=True)[0]
+    return melhor_func, melhor_nota
+
+def render_player_card(row):
+    funcao_ideal, nota_func = obter_funcao_ideal(row)
+    ovr = int(row.get('OVR', 70))
+    ev = int(row.get('Evolução', 0))
+    pot = int(row.get('Potencial', ovr))
+    idade = int(row.get('Idade', 22))
+    jogos = int(row.get('Jogos', 0))
+    part = int(row.get('Participações em Gols', 0))
+    valor = float(row.get('Valor (€M)', 0.0))
+    salario = float(row.get('Salário (€k/mês)', 0.0))
+    ev_txt = f"+{ev}" if ev > 0 else str(ev)
+
+    st.markdown(f"""
+        <div class="player-card">
+            <div class="player-card-top">
+                <div>
+                    <div class="player-name">{row.get('Nome', 'Atleta')}</div>
+                    <div class="player-meta">{row.get('Posição', '')} • {idade} anos • {row.get('Status', 'Meu Elenco')}</div>
+                </div>
+                <div class="player-ovr-badge">
+                    <span class="player-ovr-sub">OVR</span>
+                    {ovr}
+                </div>
+            </div>
+            <div class="player-grid">
+                <div class="player-chip">
+                    <div class="player-chip-label">Evolução</div>
+                    <div class="player-chip-val">{ev_txt} OVR</div>
+                </div>
+                <div class="player-chip">
+                    <div class="player-chip-label">Potencial</div>
+                    <div class="player-chip-val">{pot}</div>
+                </div>
+                <div class="player-chip">
+                    <div class="player-chip-label">Part. Gols</div>
+                    <div class="player-chip-val">{part} ({jogos}J)</div>
+                </div>
+                <div class="player-chip">
+                    <div class="player-chip-label">Valor</div>
+                    <div class="player-chip-val">€ {valor:.1f}M</div>
+                </div>
+                <div class="player-chip">
+                    <div class="player-chip-label">Salário/mês</div>
+                    <div class="player-chip-val">€ {salario:.0f}k</div>
+                </div>
+                <div class="player-chip">
+                    <div class="player-chip-label">Função Ideal</div>
+                    <div class="player-chip-val">{funcao_ideal} ({nota_func:.0f})</div>
+                </div>
+            </div>
+        </div>
+    """, unsafe_allow_html=True)
+
 # ==========================================
 # MENU LATERAL
 # ==========================================
@@ -229,8 +364,9 @@ if menu == "🏠 Dashboard & Elenco":
             ovr_pos = df_elenco.groupby('Posição', as_index=False)['OVR'].mean().sort_values('OVR', ascending=True)
             fig_pos = px.bar(ovr_pos, x='OVR', y='Posição', orientation='h', text_auto='.1f',
                              color='OVR', color_continuous_scale='Greens')
-            fig_pos.update_layout(template="plotly_white", height=280, margin=dict(l=0, r=10, t=10, b=0),
-                                  coloraxis_showscale=False, xaxis_range=[50, 99])
+            fig_pos.update_layout(template="plotly_dark", height=280, margin=dict(l=0, r=10, t=10, b=0),
+                                  coloraxis_showscale=False, xaxis_range=[50, 99],
+                                  paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(17,24,39,0.6)')
             st.plotly_chart(fig_pos, use_container_width=True)
 
             if not df_metas.empty:
@@ -278,14 +414,14 @@ elif menu == "🏆 Metas (1 a 5 Temp.)":
                     st.write(f"**Horizonte:** {row['Prazo']} | **Categoria:** {row['Categoria']}")
                     st.progress(max(0, min(100, prog)), text=f"{prog}%")
                     c_upd1, c_upd2 = st.columns(2)
-                    novo_prog = c_upd1.slider("Atualizar %", 0, 100, prog, key=f"mp_{idx}")
+                    novo_prog = c_upd1.number_input("Atualizar %", 0, 100, max(0, min(100, prog)), step=5, key=f"mp_{idx}")
                     novo_status = c_upd2.selectbox(
                         "Status", ["Pendente", "Em Andamento", "Concluída"],
                         index=["Pendente", "Em Andamento", "Concluída"].index(row['Status']) if row['Status'] in ["Pendente", "Em Andamento", "Concluída"] else 0,
                         key=f"ms_{idx}"
                     )
                     if st.button("Salvar Progresso", key=f"btn_m_{idx}", use_container_width=True):
-                        df_metas.loc[idx, 'Progresso (%)'] = novo_prog
+                        df_metas.loc[idx, 'Progresso (%)'] = int(novo_prog)
                         df_metas.loc[idx, 'Status'] = "Concluída" if novo_prog == 100 else novo_status
                         if salvar_aba("Metas", df_metas):
                             st.success("Meta atualizada!")
@@ -298,7 +434,7 @@ elif menu == "🏆 Metas (1 a 5 Temp.)":
         temp_in = st.selectbox("Temporada Alvo:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"])
         cat_in = st.selectbox("Categoria:", ["Títulos/Esportivo", "Financeiro", "Base/Juventude", "Contratações", "Evolução de Elenco"])
         meta_txt = st.text_input("Descrição da Meta (ex: Vencer a Copa Nacional, Zerar dívida, 3 da base no titular)")
-        prog_ini = st.slider("Progresso Inicial (%)", 0, 100, 0)
+        prog_ini = st.number_input("Progresso Inicial (%)", 0, 100, 0, step=5)
 
         if st.button("➕ Adicionar Meta", type="primary", use_container_width=True):
             if meta_txt.strip():
@@ -310,7 +446,7 @@ elif menu == "🏆 Metas (1 a 5 Temp.)":
                     'Categoria': cat_in,
                     'Meta': meta_txt.strip(),
                     'Status': 'Concluída' if prog_ini == 100 else ('Em Andamento' if prog_ini > 0 else 'Pendente'),
-                    'Progresso (%)': prog_ini
+                    'Progresso (%)': int(prog_ini)
                 }])
                 df_metas_novo = pd.concat([df_metas, nova_meta], ignore_index=True)
                 if salvar_aba("Metas", df_metas_novo):
@@ -350,26 +486,26 @@ elif menu == "💰 Teto & Finanças":
             fig_gauge = go.Figure(go.Indicator(
                 mode="gauge+number",
                 value=pct_uso,
-                number={'suffix': "%", 'font': {'size': 28}},
-                title={'text': "Uso do Teto da Temporada"},
+                number={'suffix': "%", 'font': {'size': 28, 'color': '#F8FAFC'}},
+                title={'text': "Uso do Teto da Temporada", 'font': {'color': '#CBD5E1'}},
                 gauge={
                     'axis': {'range': [0, 120]},
-                    'bar': {'color': "#DC2626" if pct_uso > 100 else ("#F59E0B" if pct_uso > 85 else "#2E7D32")},
+                    'bar': {'color': "#EF4444" if pct_uso > 100 else ("#F59E0B" if pct_uso > 85 else "#22C55E")},
                     'steps': [
-                        {'range': [0, 85], 'color': "#ECFDF5"},
-                        {'range': [85, 100], 'color': "#FFFBEB"},
-                        {'range': [100, 120], 'color': "#FEF2F2"}
+                        {'range': [0, 85], 'color': "#14532D"},
+                        {'range': [85, 100], 'color': "#78350F"},
+                        {'range': [100, 120], 'color': "#7F1D1D"}
                     ]
                 }
             ))
-            fig_gauge.update_layout(height=240, margin=dict(l=15, r=15, t=35, b=10))
+            fig_gauge.update_layout(template="plotly_dark", height=240, margin=dict(l=15, r=15, t=35, b=10), paper_bgcolor='rgba(0,0,0,0)')
             st.plotly_chart(fig_gauge, use_container_width=True)
 
         if not gastos_df.empty:
             st.markdown("##### Gastos por Categoria (€M)")
             g_cat = gastos_df.groupby('Categoria', as_index=False)['Valor (€M)'].sum()
             fig_pie = px.pie(g_cat, values='Valor (€M)', names='Categoria', hole=0.5)
-            fig_pie.update_layout(height=260, margin=dict(l=0, r=0, t=10, b=10))
+            fig_pie.update_layout(template="plotly_dark", height=260, margin=dict(l=0, r=0, t=10, b=10), paper_bgcolor='rgba(0,0,0,0)')
             st.plotly_chart(fig_pie, use_container_width=True)
 
             st.markdown("##### Histórico de Lançamentos")
@@ -416,7 +552,8 @@ elif menu == "📈 Evolução do Plantel":
                 text='Evolução', color='Evolução', color_continuous_scale='Tealgrn'
             )
             fig_ev.update_traces(texttemplate='+%{text}', textposition='outside')
-            fig_ev.update_layout(template="plotly_white", height=320, margin=dict(l=0, r=20, t=15, b=0), coloraxis_showscale=False)
+            fig_ev.update_layout(template="plotly_dark", height=320, margin=dict(l=0, r=20, t=15, b=0),
+                                 coloraxis_showscale=False, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(17,24,39,0.6)')
             st.plotly_chart(fig_ev, use_container_width=True)
 
             st.markdown("##### Tabela de Evolução vs Potencial")
@@ -465,157 +602,4 @@ elif menu == "🔍 Olheiros (Cadastro)":
             pot_in = cx4.number_input("Potencial", 1, 99, int(jog_dados.get('Potencial', 85)))
 
             cx5, cx6 = st.columns(2)
-            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(jog_dados.get('Valor (€M)', 10.0)))
-            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(jog_dados.get('Salário (€k/mês)', 50.0)))
-
-        with st.expander("📈 Estatísticas da Temporada", expanded=False):
-            cs1, cs2 = st.columns(2)
-            gols_in = cs1.number_input("Gols", 0, value=int(jog_dados.get('Gols', 0)))
-            asts_in = cs2.number_input("Assistências", 0, value=int(jog_dados.get('Assistências', 0)))
-
-            cs3, cs4 = st.columns(2)
-            jogos_in = cs3.number_input("Jogos", 0, value=int(jog_dados.get('Jogos', 0)))
-            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(jog_dados.get('Jogos sem sofrer gols', 0)))
-
-            cs5, cs6 = st.columns(2)
-            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(jog_dados.get('Cartões Amarelos', 0)))
-            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(jog_dados.get('Cartões Vermelhos', 0)))
-
-            participacoes_calc = int(gols_in) + int(asts_in)
-            st.metric("Participações em Gols (Auto)", participacoes_calc)
-
-        attrs_val = {}
-        with st.expander("⚙️ Atributos Técnicos/Físicos", expanded=False):
-            st.markdown("**Principais (Posição)**")
-            for a in SUGESTOES_POSICAO[pos_in]:
-                attrs_val[a] = st.slider(a, 0, 99, int(jog_dados.get(a, ovr_in)), key=f"p_{a}")
-            st.markdown("**Secundários**")
-            for a in [a for a in TODOS_ATRIBUTOS if a not in SUGESTOES_POSICAO[pos_in]]:
-                attrs_val[a] = st.slider(a, 0, 99, int(jog_dados.get(a, max(1, ovr_in - 10))), key=f"c_{a}")
-
-        if st.button("💾 Salvar Atleta", type="primary", use_container_width=True):
-            if nome_in:
-                with st.spinner("Salvando..."):
-                    dados_completos = {a: 50 for a in TODOS_ATRIBUTOS}
-                    dados_completos.update(attrs_val)
-                    dados_completos.update({
-                        'Nome': nome_in, 'Status': status_in, 'Posição': pos_in,
-                        'Idade': idade_in, 'OVR': ovr_in, 'OVR Inicial': ovr_ini_in,
-                        'Potencial': pot_in, 'Valor (€M)': valor_in, 'Salário (€k/mês)': salario_in,
-                        'Gols': gols_in, 'Assistências': asts_in, 'Jogos': jogos_in,
-                        'Jogos sem sofrer gols': sem_gols_in,
-                        'Cartões Amarelos': amarelos_in, 'Cartões Vermelhos': vermelhos_in,
-                        'Participações em Gols': int(gols_in) + int(asts_in)
-                    })
-                    df_novo = df_atual.drop(columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore').copy()
-                    if not df_novo.empty:
-                        df_novo = df_novo[df_novo['Nome'] != nome_in]
-                    df_novo = pd.concat([df_novo, pd.DataFrame([dados_completos])], ignore_index=True)
-                    df_novo = calcular_participacoes(df_novo)
-                    if salvar_aba("Jogadores", df_novo):
-                        st.success("✅ Salvo!")
-                        st.rerun()
-
-    with tab_comparacao:
-        if not df_atual.empty and len(df_atual) > 1:
-            j1 = st.selectbox("Jogador 1:", df_atual['Nome'].unique(), index=0)
-            j2 = st.selectbox("Jogador 2:", df_atual['Nome'].unique(), index=1)
-            d1, d2 = df_atual[df_atual['Nome'] == j1].iloc[0], df_atual[df_atual['Nome'] == j2].iloc[0]
-            atts_c = SUGESTOES_POSICAO[d1['Posição']]
-
-            fig_c = go.Figure()
-            fig_c.add_trace(go.Scatterpolar(r=[d1.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j1, line_color="#1A365D"))
-            fig_c.add_trace(go.Scatterpolar(r=[d2.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j2, line_color="#2E7D32"))
-            fig_c.update_layout(template="plotly_white", polar=dict(radialaxis=dict(visible=True, range=[0, 99])), margin=dict(l=20, r=20, t=20, b=20))
-            st.plotly_chart(fig_c, use_container_width=True)
-        else:
-            st.warning("Adicione pelo menos 2 jogadores.")
-
-# ==========================================
-# PÁGINA 6: TÁTICA E TREINO
-# ==========================================
-elif menu == "🎯 Tática e Treino":
-    st.subheader("🎯 Inteligência Tática")
-
-    if not df_atual.empty:
-        sel = st.selectbox("Selecione o Atleta:", df_atual['Nome'].unique())
-        d = df_atual[df_atual['Nome'] == sel].iloc[0]
-        tab_t, tab_tr = st.tabs(["🧩 Função Ideal", "📈 Treino"])
-
-        with tab_t:
-            funcoes_possiveis = FUNCOES_TATICAS.get(d['Posição'], {})
-            if funcoes_possiveis:
-                notas_funcoes = {f: sum([d.get(a, 0) for a in atts]) / len(atts) for f, atts in funcoes_possiveis.items()}
-                funcoes_ordenadas = sorted(notas_funcoes.items(), key=lambda x: x[1], reverse=True)
-                st.success(f"**Sugestão:** {funcoes_ordenadas[0][0]} ({funcoes_ordenadas[0][1]:.1f}/99)")
-                with st.expander("Outras funções"):
-                    for func, nota in funcoes_ordenadas[1:]:
-                        st.write(f"- {func}: {nota:.1f}")
-
-            st.markdown("##### Adequação ao Time")
-            fits = {e: round(sum([d.get(a, 0) for a in atts]) / len(atts), 1) for e, atts in ESTILOS_TATICOS.items()}
-            fit_df = pd.DataFrame(list(fits.items()), columns=['Estilo', 'Fit %'])
-            fig_fit = px.bar(fit_df, x='Fit %', y='Estilo', orientation='h', color='Fit %', color_continuous_scale='Blues', range_x=[0, 100])
-            fig_fit.update_layout(template="plotly_white", height=300, margin=dict(l=0, r=0, t=20, b=0))
-            st.plotly_chart(fig_fit, use_container_width=True)
-
-        with tab_tr:
-            estilo = st.selectbox("Estilo de Treino:", list(ESTILOS_TATICOS.keys()))
-            alvo_atts = ESTILOS_TATICOS[estilo]
-            fig = go.Figure()
-            fig.add_trace(go.Scatterpolar(r=[d.get(a, 0) for a in alvo_atts], theta=alvo_atts, fill='toself', name='Atual', line_color="#1A365D"))
-            fig.add_trace(go.Scatterpolar(r=[d['Potencial']] * len(alvo_atts), theta=alvo_atts, line_dash='dash', name='Teto', line_color="#CBD5E1"))
-            fig.update_layout(template="plotly_white", polar=dict(radialaxis=dict(visible=True, range=[0, 99])), margin=dict(l=20, r=20, t=20, b=20))
-            st.plotly_chart(fig, use_container_width=True)
-            st.markdown("**Gaps para evoluir:**")
-            for a in alvo_atts:
-                val, meta = int(d.get(a, 0)), int(d['Potencial'])
-                if val < meta:
-                    st.progress(val, text=f"{a}: {val}/{meta}")
-    else:
-        st.warning("Banco de dados vazio.")
-
-# ==========================================
-# PÁGINA 7: RANKING DA TEMPORADA
-# ==========================================
-elif menu == "📊 Ranking da Temporada":
-    st.subheader("📊 Ranking do Elenco")
-
-    if not df_atual.empty:
-        col_f1, col_f2 = st.columns(2)
-        pos_ranking = col_f1.selectbox("Posição:", ["Todos"] + list(SUGESTOES_POSICAO.keys()))
-        metrica_ranking = col_f2.selectbox("Métrica:", METRICAS_RANKING)
-
-        df_rank = df_atual[df_atual['Status'] == 'Meu Elenco'].copy()
-        if pos_ranking != "Todos":
-            df_rank = df_rank[df_rank['Posição'] == pos_ranking]
-
-        if not df_rank.empty:
-            top5 = df_rank.sort_values(by=metrica_ranking, ascending=False).head(5)
-            fig_rank = px.bar(top5, x='Nome', y=metrica_ranking, text=metrica_ranking)
-            fig_rank.update_traces(marker_color='#1A365D', textposition='outside')
-            fig_rank.update_layout(template="plotly_white", height=300, margin=dict(l=0, r=0, t=20, b=0))
-            st.plotly_chart(fig_rank, use_container_width=True)
-        else:
-            st.warning("Nenhum dado encontrado.")
-    else:
-        st.info("Banco de dados vazio.")
-
-# ==========================================
-# PÁGINA 8: BANCO DE DADOS (CONFIG)
-# ==========================================
-elif menu == "⚙️ Ajustes (Banco)":
-    st.subheader("⚙️ Nuvem (Sheets)")
-
-    if not df_atual.empty:
-        st.success("✅ Conectado ao Database_Scout")
-        jogador_excluir = st.selectbox("Remover jogador:", df_atual['Nome'].unique())
-        if st.button("🗑️ Excluir Definitivamente", type="primary", use_container_width=True):
-            df_novo = df_atual[df_atual['Nome'] != jogador_excluir].drop(
-                columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore'
-            )
-            if salvar_aba("Jogadores", df_novo):
-                st.success("Removido!")
-                st.rerun()
-    else:
-        st.info("Banco de dados vazio.")
+            valor_in = cx5.number_input("Valor (€
