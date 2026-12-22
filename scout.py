@@ -244,6 +244,9 @@ df_metas = carregar_aba("Metas", COLS_METAS)
 COLS_FIN = ['Categoria', 'Tipo', 'Descrição', 'Valor (€M)', 'Temporada']
 df_fin = carregar_aba("Financeiro", COLS_FIN)
 
+COLS_ESCALACAO = ['Esquema', 'Slot', 'Atleta']
+df_escalacao_salva = carregar_aba("Escalacao", COLS_ESCALACAO)
+
 # --- CONFIGURAÇÕES TÁTICAS ---
 SUGESTOES_POSICAO = {
     "Goleiro": ["Reflexo", "Elasticidade", "Saída de Gol", "Posicionamento", "Jogo com os Pés", "Comunicação"],
@@ -287,6 +290,191 @@ FUNCOES_TATICAS = {
     "Ponta Esquerdo": {"Ponta Clássico": ["Velocidade", "Cruzamento", "Drible", "Agilidade"], "Ponta Invertido": ["Velocidade", "Drible", "Finalização", "Agilidade", "Visão"]},
     "Centroavante": {"Falso 9": ["Passe Curto", "Visão", "Controle de Bola", "Drible"], "Homem Alvo": ["Força", "Impulsão", "Cabeceio", "Posicionamento"], "Atacante Avançado": ["Velocidade", "Agilidade", "Finalização", "Posicionamento"], "Centroavante Fixo": ["Finalização", "Cabeceio", "Força", "Posicionamento"]}
 }
+
+# --- ESQUEMAS DO CAMPO TÁTICO (Coordenadas normalizadas 0..100 no gramado vertical) ---
+ESQUEMAS_TATICOS = {
+    "4-3-3 Ofensivo": [
+        {"slot": "GOL", "pos_alvo": ["Goleiro"], "setor": "Defesa", "x": 50, "y": 8},
+        {"slot": "LD",  "pos_alvo": ["Lateral Direito"], "setor": "Defesa", "x": 84, "y": 24},
+        {"slot": "ZAG D", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 63, "y": 20},
+        {"slot": "ZAG E", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 37, "y": 20},
+        {"slot": "LE",  "pos_alvo": ["Lateral Esquerdo"], "setor": "Defesa", "x": 16, "y": 24},
+        {"slot": "VOL", "pos_alvo": ["Volante", "Meia Central"], "setor": "Meio-Campo", "x": 50, "y": 42},
+        {"slot": "MC D", "pos_alvo": ["Meia Central", "Meia Atacante"], "setor": "Meio-Campo", "x": 70, "y": 55},
+        {"slot": "MC E", "pos_alvo": ["Meia Central", "Meia Atacante"], "setor": "Meio-Campo", "x": 30, "y": 55},
+        {"slot": "PD",  "pos_alvo": ["Ponta Direito", "Meia Direito"], "setor": "Ataque", "x": 82, "y": 76},
+        {"slot": "CA",  "pos_alvo": ["Centroavante"], "setor": "Ataque", "x": 50, "y": 84},
+        {"slot": "PE",  "pos_alvo": ["Ponta Esquerdo", "Meia Esquerdo"], "setor": "Ataque", "x": 18, "y": 76},
+    ],
+    "4-3-3 Contenção": [
+        {"slot": "GOL", "pos_alvo": ["Goleiro"], "setor": "Defesa", "x": 50, "y": 8},
+        {"slot": "LD",  "pos_alvo": ["Lateral Direito"], "setor": "Defesa", "x": 84, "y": 24},
+        {"slot": "ZAG D", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 63, "y": 20},
+        {"slot": "ZAG E", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 37, "y": 20},
+        {"slot": "LE",  "pos_alvo": ["Lateral Esquerdo"], "setor": "Defesa", "x": 16, "y": 24},
+        {"slot": "VOL D", "pos_alvo": ["Volante", "Meia Central"], "setor": "Meio-Campo", "x": 64, "y": 42},
+        {"slot": "VOL E", "pos_alvo": ["Volante", "Meia Central"], "setor": "Meio-Campo", "x": 36, "y": 42},
+        {"slot": "MEI", "pos_alvo": ["Meia Atacante", "Meia Central"], "setor": "Meio-Campo", "x": 50, "y": 60},
+        {"slot": "PD",  "pos_alvo": ["Ponta Direito", "Meia Direito"], "setor": "Ataque", "x": 82, "y": 76},
+        {"slot": "CA",  "pos_alvo": ["Centroavante"], "setor": "Ataque", "x": 50, "y": 84},
+        {"slot": "PE",  "pos_alvo": ["Ponta Esquerdo", "Meia Esquerdo"], "setor": "Ataque", "x": 18, "y": 76},
+    ],
+    "4-2-3-1": [
+        {"slot": "GOL", "pos_alvo": ["Goleiro"], "setor": "Defesa", "x": 50, "y": 8},
+        {"slot": "LD",  "pos_alvo": ["Lateral Direito"], "setor": "Defesa", "x": 84, "y": 23},
+        {"slot": "ZAG D", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 63, "y": 19},
+        {"slot": "ZAG E", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 37, "y": 19},
+        {"slot": "LE",  "pos_alvo": ["Lateral Esquerdo"], "setor": "Defesa", "x": 16, "y": 23},
+        {"slot": "VOL D", "pos_alvo": ["Volante", "Meia Central"], "setor": "Meio-Campo", "x": 64, "y": 40},
+        {"slot": "VOL E", "pos_alvo": ["Volante", "Meia Central"], "setor": "Meio-Campo", "x": 36, "y": 40},
+        {"slot": "MD",  "pos_alvo": ["Ponta Direito", "Meia Direito"], "setor": "Meio-Campo", "x": 80, "y": 62},
+        {"slot": "MEI", "pos_alvo": ["Meia Atacante", "Meia Central"], "setor": "Meio-Campo", "x": 50, "y": 62},
+        {"slot": "ME",  "pos_alvo": ["Ponta Esquerdo", "Meia Esquerdo"], "setor": "Meio-Campo", "x": 20, "y": 62},
+        {"slot": "CA",  "pos_alvo": ["Centroavante"], "setor": "Ataque", "x": 50, "y": 84},
+    ],
+    "4-4-2": [
+        {"slot": "GOL", "pos_alvo": ["Goleiro"], "setor": "Defesa", "x": 50, "y": 8},
+        {"slot": "LD",  "pos_alvo": ["Lateral Direito"], "setor": "Defesa", "x": 84, "y": 24},
+        {"slot": "ZAG D", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 63, "y": 20},
+        {"slot": "ZAG E", "pos_alvo": ["Zagueiro"], "setor": "Defesa", "x": 37, "y": 20},
+        {"slot": "LE",  "pos_alvo": ["Lateral Esquerdo"], "setor": "Defesa", "x": 16, "y": 24},
+        {"slot": "MD",  "pos_alvo": ["Meia Direito", "Ponta Direito"], "setor": "Meio-Campo", "x": 82, "y": 52},
+        {"slot": "MC D", "pos_alvo": ["Meia Central", "Volante"], "setor": "Meio-Campo", "x": 62, "y": 48},
+        {"slot": "MC E", "pos_alvo": ["Meia Central", "Volante"], "setor": "Meio-Campo", "x": 38, "y": 48},
+        {"slot": "ME",  "pos_alvo": ["Meia Esquerdo", "Ponta Esquerdo"], "setor": "Meio-Campo", "x": 18, "y": 52},
+        {"slot": "ATA D", "pos_alvo": ["Centroavante", "Meia Atacante"], "setor": "Ataque", "x": 64, "y": 80},
+        {"slot": "ATA E", "pos_alvo": ["Centroavante", "Meia Atacante"], "setor": "Ataque", "x": 36, "y": 80},
+    ]
+}
+
+def escalar_automatico(df_elenco, esquema_slots):
+    usados = set()
+    df_ord = df_elenco.sort_values(by='OVR', ascending=False)
+    escalacao = []
+    for item in esquema_slots:
+        candidatos = df_ord[(df_ord['Posição'].isin(item['pos_alvo'])) & (~df_ord['Nome'].isin(usados))]
+        improvisado = False
+        if candidatos.empty:
+            candidatos = df_ord[~df_ord['Nome'].isin(usados)]
+            improvisado = True
+        if not candidatos.empty:
+            jog = candidatos.iloc[0]
+            usados.add(jog['Nome'])
+            escalacao.append({
+                **item,
+                'nome': jog['Nome'],
+                'pos_real': jog['Posição'],
+                'ovr': int(jog['OVR']),
+                'amarelos': int(jog.get('Cartões Amarelos', 0)),
+                'vermelhos': int(jog.get('Cartões Vermelhos', 0)),
+                'improvisado': improvisado
+            })
+        else:
+            escalacao.append({
+                **item,
+                'nome': 'Vago',
+                'pos_real': '-',
+                'ovr': 0,
+                'amarelos': 0,
+                'vermelhos': 0,
+                'improvisado': True
+            })
+    return escalacao
+
+def aplicar_escalacao_salva(df_elenco, escalacao_base, df_salva, esquema_sel):
+    if df_salva.empty:
+        return escalacao_base, False
+    df_esq = df_salva[df_salva['Esquema'] == esquema_sel]
+    if df_esq.empty:
+        return escalacao_base, False
+    mapa_salvo = dict(zip(df_esq['Slot'].astype(str), df_esq['Atleta'].astype(str)))
+    nova_esc = []
+    encontrou_algum = False
+    for item in escalacao_base:
+        atleta_salvo = mapa_salvo.get(item['slot'], '')
+        match = df_elenco[df_elenco['Nome'] == atleta_salvo]
+        if not match.empty:
+            jog = match.iloc[0]
+            encontrou_algum = True
+            nova_esc.append({
+                **item,
+                'nome': jog['Nome'],
+                'pos_real': jog['Posição'],
+                'ovr': int(jog['OVR']),
+                'amarelos': int(jog.get('Cartões Amarelos', 0)),
+                'vermelhos': int(jog.get('Cartões Vermelhos', 0)),
+                'improvisado': jog['Posição'] not in item['pos_alvo']
+            })
+        else:
+            nova_esc.append(item)
+    return nova_esc, encontrou_algum
+
+def desenhar_campo_tatico(escalacao):
+    fig = go.Figure()
+
+    # Gramado técnico limpo
+    fig.add_shape(type="rect", x0=0, y0=0, x1=100, y1=100, fillcolor="#1E6B43", line=dict(color="#FFFFFF", width=2))
+    for y_faixa in range(0, 100, 20):
+        fig.add_shape(type="rect", x0=0, y0=y_faixa, x1=100, y1=y_faixa + 10,
+                      fillcolor="rgba(255,255,255,0.04)", line=dict(width=0))
+
+    # Linha do meio-campo e círculo central
+    fig.add_shape(type="line", x0=0, y0=50, x1=100, y1=50, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
+    fig.add_shape(type="circle", x0=36, y0=40, x1=64, y1=60, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
+
+    # Grande área e pequena área (defesa e ataque)
+    fig.add_shape(type="rect", x0=22, y0=0, x1=78, y1=16, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
+    fig.add_shape(type="rect", x0=36, y0=0, x1=64, y1=6, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
+    fig.add_shape(type="rect", x0=22, y0=84, x1=78, y1=100, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
+    fig.add_shape(type="rect", x0=36, y0=94, x1=64, y1=100, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
+
+    xs = [p['x'] for p in escalacao]
+    ys = [p['y'] for p in escalacao]
+    cores = [
+        "#DC2626" if p['vermelhos'] > 0 else ("#D97706" if (p['improvisado'] or p['amarelos'] >= 2) else "#1D4ED8")
+        for p in escalacao
+    ]
+    textos_circulo = [f"{p['ovr']}" if p['ovr'] > 0 else "?" for p in escalacao]
+    labels_abaixo = [
+        f"<b>{p['slot']}</b> • {p['nome'].split()[-1] if p['nome'] != 'Vago' else 'Vago'}"
+        for p in escalacao
+    ]
+    hovers = [
+        f"{p['slot']} | {p['nome']} ({p['pos_real']})<br>OVR: {p['ovr']} | Amarelos: {p['amarelos']} | Vermelhos: {p['vermelhos']}"
+        for p in escalacao
+    ]
+
+    fig.add_trace(go.Scatter(
+        x=xs, y=ys,
+        mode="markers+text",
+        marker=dict(size=30, color=cores, line=dict(color="#FFFFFF", width=2)),
+        text=textos_circulo,
+        textposition="middle center",
+        textfont=dict(color="#FFFFFF", size=11, family="sans-serif"),
+        hovertext=hovers,
+        hoverinfo="text",
+        showlegend=False
+    ))
+
+    fig.add_trace(go.Scatter(
+        x=xs, y=[y - 4.8 for y in ys],
+        mode="text",
+        text=labels_abaixo,
+        textposition="bottom center",
+        textfont=dict(color="#FFFFFF", size=10, family="sans-serif"),
+        hoverinfo="skip",
+        showlegend=False
+    ))
+
+    fig.update_layout(
+        height=490,
+        margin=dict(l=6, r=6, t=8, b=8),
+        xaxis=dict(range=[0, 100], visible=False, fixedrange=True),
+        yaxis=dict(range=[-3, 102], visible=False, fixedrange=True),
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#1E6B43"
+    )
+    return fig
 
 def obter_funcao_ideal(row):
     funcoes_possiveis = FUNCOES_TATICAS.get(row.get('Posição', ''), {})
@@ -877,20 +1065,129 @@ elif menu == "🔍 Olheiros (Cadastro)":
             st.warning("Adicione pelo menos 2 jogadores.")
 
 # ==========================================
-# PÁGINA 6: TÁTICA E TREINO
+# PÁGINA 6: TÁTICA E TREINO (COM CAMPO TÁTICO VISUAL E PERSISTÊNCIA)
 # ==========================================
 elif menu == "🎯 Tática e Treino":
     st.subheader("Inteligência Tática")
 
     if not df_atual.empty:
-        sel = st.selectbox("Selecione o Atleta:", df_atual['Nome'].unique())
-        d = df_atual[df_atual['Nome'] == sel].iloc[0]
+        tab_campo, tab_t, tab_tr = st.tabs(["Campo Tático", "Função Ideal", "Treino"])
 
-        render_player_card(d)
+        with tab_campo:
+            df_elenco_campo = df_atual[df_atual['Status'] == 'Meu Elenco'].copy()
+            if not df_elenco_campo.empty:
+                c_esq1, c_esq2 = st.columns(2)
+                esquema_sel = c_esq1.selectbox("Esquema Tático:", list(ESQUEMAS_TATICOS.keys()), index=0)
+                modo_esc = c_esq2.selectbox(
+                    "Escalação:",
+                    ["Automática (Melhor OVR)", "Manual por Vaga", "Salva no Sheets"],
+                    key="modo_esc_campo"
+                )
 
-        tab_t, tab_tr = st.tabs(["Função Ideal", "Treino"])
+                slots_esquema = ESQUEMAS_TATICOS[esquema_sel]
+                escalacao = escalar_automatico(df_elenco_campo, slots_esquema)
+
+                # Se houver escalação salva e o usuário escolher o modo ou clicar em carregar
+                if modo_esc == "Salva no Sheets":
+                    escalacao, achou = aplicar_escalacao_salva(df_elenco_campo, escalacao, df_escalacao_salva, esquema_sel)
+                    if not achou:
+                        st.info(f"Nenhuma escalação salva ainda para {esquema_sel}. Mostrando automática por OVR.")
+
+                if modo_esc == "Manual por Vaga":
+                    # Parte da salva no Sheets (se existir) para facilitar ajustes incrementais
+                    escalacao, _ = aplicar_escalacao_salva(df_elenco_campo, escalacao, df_escalacao_salva, esquema_sel)
+                    nomes_disp = df_elenco_campo.sort_values(by='OVR', ascending=False)['Nome'].tolist()
+                    with st.expander("Ajustar 11 Inicial", expanded=True):
+                        for i, item in enumerate(escalacao):
+                            idx_def = nomes_disp.index(item['nome']) if item['nome'] in nomes_disp else 0
+                            escolhido = st.selectbox(
+                                f"{item['slot']} ({'/'.join(item['pos_alvo'])})",
+                                nomes_disp,
+                                index=idx_def,
+                                key=f"slot_man_{esquema_sel}_{i}"
+                            )
+                            jog_m = df_elenco_campo[df_elenco_campo['Nome'] == escolhido].iloc[0]
+                            escalacao[i].update({
+                                'nome': jog_m['Nome'],
+                                'pos_real': jog_m['Posição'],
+                                'ovr': int(jog_m['OVR']),
+                                'amarelos': int(jog_m.get('Cartões Amarelos', 0)),
+                                'vermelhos': int(jog_m.get('Cartões Vermelhos', 0)),
+                                'improvisado': jog_m['Posição'] not in item['pos_alvo']
+                            })
+
+                # Botões de persistência no Google Sheets
+                b_c1, b_c2 = st.columns(2)
+                if b_c1.button("💾 Salvar Escalação no Sheets", type="primary", use_container_width=True):
+                    novas_linhas = pd.DataFrame([
+                        {'Esquema': esquema_sel, 'Slot': p['slot'], 'Atleta': p['nome']}
+                        for p in escalacao
+                    ])
+                    df_restante = df_escalacao_salva[df_escalacao_salva['Esquema'] != esquema_sel].copy() if not df_escalacao_salva.empty else pd.DataFrame(columns=COLS_ESCALACAO)
+                    df_esc_final = pd.concat([df_restante, novas_linhas], ignore_index=True)
+                    if salvar_aba("Escalacao", df_esc_final):
+                        st.success(f"Escalação ({esquema_sel}) salva na aba 'Escalacao' do Sheets!")
+                        st.rerun()
+                    else:
+                        st.error("Erro ao salvar escalação no Google Sheets.")
+
+                if b_c2.button("🔄 Carregar Salva do Sheets", use_container_width=True):
+                    df_recarregada = carregar_aba("Escalacao", COLS_ESCALACAO)
+                    escalacao, achou = aplicar_escalacao_salva(df_elenco_campo, escalacao, df_recarregada, esquema_sel)
+                    if achou:
+                        st.success(f"Escalação salva de {esquema_sel} carregada!")
+                    else:
+                        st.warning(f"Nenhuma escalação salva encontrada para {esquema_sel}.")
+
+                # Métricas por setor (Defesa, Meio-Campo, Ataque)
+                def_ovrs = [p['ovr'] for p in escalacao if p['setor'] == 'Defesa' and p['ovr'] > 0]
+                mei_ovrs = [p['ovr'] for p in escalacao if p['setor'] == 'Meio-Campo' and p['ovr'] > 0]
+                ata_ovrs = [p['ovr'] for p in escalacao if p['setor'] == 'Ataque' and p['ovr'] > 0]
+
+                s_c1, s_c2, s_c3 = st.columns(3)
+                s_c1.metric("OVR Defesa", f"{(sum(def_ovrs)/len(def_ovrs)):.1f}" if def_ovrs else "-")
+                s_c2.metric("OVR Meio", f"{(sum(mei_ovrs)/len(mei_ovrs)):.1f}" if mei_ovrs else "-")
+                s_c3.metric("OVR Ataque", f"{(sum(ata_ovrs)/len(ata_ovrs)):.1f}" if ata_ovrs else "-")
+
+                fig_campo = desenhar_campo_tatico(escalacao)
+                st.plotly_chart(fig_campo, use_container_width=True)
+                st.caption("Legenda: Azul = Titular na posição | Âmbar = Improvisado ou >= 2 amarelos | Vermelho = Expulso/Suspenso")
+
+                # Alertas de disciplina e lacunas
+                alertas = []
+                for p in escalacao:
+                    if p['vermelhos'] > 0:
+                        alertas.append(f"Suspensão/Vermelho: {p['nome']} ({p['slot']}) tem {p['vermelhos']} vermelho(s).")
+                    elif p['amarelos'] >= 2:
+                        alertas.append(f"Pendurado: {p['nome']} ({p['slot']}) acumula {p['amarelos']} cartões amarelos.")
+                    if p['improvisado'] and p['nome'] != 'Vago':
+                        alertas.append(f"Improvisação em {p['slot']}: {p['nome']} atua de origem como {p['pos_real']}.")
+                    elif p['nome'] == 'Vago':
+                        alertas.append(f"Lacuna no elenco: sem atleta disponível para {p['slot']}.")
+
+                if alertas:
+                    with st.expander(f"Alertas Táticos e Disciplinares ({len(alertas)})", expanded=True):
+                        for al in alertas:
+                            st.write(f"- {al}")
+
+                df_esc_tab = pd.DataFrame([{
+                    'Vaga': p['slot'],
+                    'Setor': p['setor'],
+                    'Atleta': p['nome'],
+                    'Posição': p['pos_real'],
+                    'OVR': p['ovr'],
+                    'Amarelos': p['amarelos'],
+                    'Vermelhos': p['vermelhos']
+                } for p in escalacao])
+                st.dataframe(df_esc_tab, use_container_width=True, hide_index=True)
+            else:
+                st.info("Cadastre atletas com status 'Meu Elenco' para montar o campo tático.")
 
         with tab_t:
+            sel = st.selectbox("Selecione o Atleta:", df_atual['Nome'].unique(), key="sel_func")
+            d = df_atual[df_atual['Nome'] == sel].iloc[0]
+            render_player_card(d)
+
             funcoes_possiveis = FUNCOES_TATICAS.get(d['Posição'], {})
             if funcoes_possiveis:
                 notas_funcoes = {f: sum([d.get(a, 0) for a in atts]) / len(atts) for f, atts in funcoes_possiveis.items()}
@@ -909,17 +1206,21 @@ elif menu == "🎯 Tática e Treino":
             st.plotly_chart(fig_fit, use_container_width=True)
 
         with tab_tr:
+            sel_tr = st.selectbox("Selecione o Atleta:", df_atual['Nome'].unique(), key="sel_treino")
+            d_tr = df_atual[df_atual['Nome'] == sel_tr].iloc[0]
+            render_player_card(d_tr)
+
             estilo = st.selectbox("Estilo de Treino:", list(ESTILOS_TATICOS.keys()))
             alvo_atts = ESTILOS_TATICOS[estilo]
             fig = go.Figure()
-            fig.add_trace(go.Scatterpolar(r=[d.get(a, 0) for a in alvo_atts], theta=alvo_atts, fill='toself', name='Atual', line_color="#1D4ED8"))
-            fig.add_trace(go.Scatterpolar(r=[d['Potencial']] * len(alvo_atts), theta=alvo_atts, line_dash='dash', name='Teto', line_color="#94A3B8"))
+            fig.add_trace(go.Scatterpolar(r=[d_tr.get(a, 0) for a in alvo_atts], theta=alvo_atts, fill='toself', name='Atual', line_color="#1D4ED8"))
+            fig.add_trace(go.Scatterpolar(r=[d_tr['Potencial']] * len(alvo_atts), theta=alvo_atts, line_dash='dash', name='Teto', line_color="#94A3B8"))
             fig.update_layout(template="plotly_white", polar=dict(radialaxis=dict(visible=True, range=[0, 99])),
                               margin=dict(l=20, r=20, t=20, b=20), paper_bgcolor='#FFFFFF')
             st.plotly_chart(fig, use_container_width=True)
             st.markdown("**Gaps para evoluir:**")
             for a in alvo_atts:
-                val, meta = int(d.get(a, 0)), int(d['Potencial'])
+                val, meta = int(d_tr.get(a, 0)), int(d_tr['Potencial'])
                 if val < meta:
                     st.progress(max(0, min(100, val)), text=f"{a}: {val}/{meta}")
     else:
