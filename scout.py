@@ -232,6 +232,9 @@ df_atual = carregar_aba("Jogadores", COLS_JOGADORES_NOVAS)
 if not df_atual.empty:
     df_atual = df_atual.drop(columns=COLS_ANTIGAS_REMOVIDAS, errors='ignore')
     df_atual = calcular_participacoes(df_atual)
+    df_atual['Nome'] = df_atual['Nome'].fillna('').astype(str).str.strip()
+    df_atual['Status'] = df_atual['Status'].fillna('Meu Elenco').astype(str).str.strip()
+    df_atual['Posição'] = df_atual['Posição'].fillna('').astype(str).str.strip()
     df_atual['OVR'] = pd.to_numeric(df_atual['OVR'], errors='coerce').fillna(70)
     df_atual['OVR Inicial'] = pd.to_numeric(df_atual['OVR Inicial'], errors='coerce')
     df_atual['OVR Inicial'] = df_atual['OVR Inicial'].where(df_atual['OVR Inicial'] > 0, df_atual['OVR'])
@@ -384,10 +387,13 @@ def escalar_automatico(df_elenco, esquema_slots):
 def aplicar_escalacao_salva(df_elenco, escalacao_base, df_salva, esquema_sel):
     if df_salva.empty:
         return escalacao_base, False
-    df_esq = df_salva[df_salva['Esquema'] == esquema_sel]
+    df_esq = df_salva[df_salva['Esquema'].astype(str).str.strip() == esquema_sel]
     if df_esq.empty:
         return escalacao_base, False
-    mapa_salvo = dict(zip(df_esq['Slot'].astype(str), df_esq['Atleta'].astype(str)))
+    mapa_salvo = dict(zip(
+        df_esq['Slot'].astype(str).str.strip(),
+        df_esq['Atleta'].astype(str).str.strip()
+    ))
     nova_esc = []
     encontrou_algum = False
     for item in escalacao_base:
@@ -412,65 +418,73 @@ def aplicar_escalacao_salva(df_elenco, escalacao_base, df_salva, esquema_sel):
 def desenhar_campo_tatico(escalacao):
     fig = go.Figure()
 
-    # Gramado técnico limpo
-    fig.add_shape(type="rect", x0=0, y0=0, x1=100, y1=100, fillcolor="#1E6B43", line=dict(color="#FFFFFF", width=2))
+    # Gramado e linhas SEMPRE atrás dos marcadores
+    fig.add_shape(
+        type="rect", x0=0, y0=0, x1=100, y1=100,
+        fillcolor="#1E6B43", line=dict(color="#FFFFFF", width=2),
+        layer="below"
+    )
     for y_faixa in range(0, 100, 20):
-        fig.add_shape(type="rect", x0=0, y0=y_faixa, x1=100, y1=y_faixa + 10,
-                      fillcolor="rgba(255,255,255,0.04)", line=dict(width=0))
+        fig.add_shape(
+            type="rect", x0=0, y0=y_faixa, x1=100, y1=y_faixa + 10,
+            fillcolor="rgba(255,255,255,0.05)", line=dict(width=0),
+            layer="below"
+        )
 
-    # Linha do meio-campo e círculo central
-    fig.add_shape(type="line", x0=0, y0=50, x1=100, y1=50, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
-    fig.add_shape(type="circle", x0=36, y0=40, x1=64, y1=60, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
+    linhas_campo = [
+        dict(type="line", x0=0, y0=50, x1=100, y1=50),
+        dict(type="circle", x0=36, y0=40, x1=64, y1=60),
+        dict(type="rect", x0=22, y0=0, x1=78, y1=16),
+        dict(type="rect", x0=36, y0=0, x1=64, y1=6),
+        dict(type="rect", x0=22, y0=84, x1=78, y1=100),
+        dict(type="rect", x0=36, y0=94, x1=64, y1=100),
+    ]
+    for sh in linhas_campo:
+        fig.add_shape(**sh, line=dict(color="rgba(255,255,255,0.8)", width=1.5), layer="below")
 
-    # Grande área e pequena área (defesa e ataque)
-    fig.add_shape(type="rect", x0=22, y0=0, x1=78, y1=16, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
-    fig.add_shape(type="rect", x0=36, y0=0, x1=64, y1=6, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
-    fig.add_shape(type="rect", x0=22, y0=84, x1=78, y1=100, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
-    fig.add_shape(type="rect", x0=36, y0=94, x1=64, y1=100, line=dict(color="rgba(255,255,255,0.75)", width=1.5))
-
-    xs = [p['x'] for p in escalacao]
-    ys = [p['y'] for p in escalacao]
+    xs = [float(p['x']) for p in escalacao]
+    ys = [float(p['y']) for p in escalacao]
     cores = [
         "#DC2626" if p['vermelhos'] > 0 else ("#D97706" if (p['improvisado'] or p['amarelos'] >= 2) else "#1D4ED8")
         for p in escalacao
     ]
-    textos_circulo = [f"{p['ovr']}" if p['ovr'] > 0 else "?" for p in escalacao]
+    textos_circulo = [str(p['ovr']) if p['ovr'] > 0 else "?" for p in escalacao]
     labels_abaixo = [
-        f"<b>{p['slot']}</b> • {p['nome'].split()[-1] if p['nome'] != 'Vago' else 'Vago'}"
+        f"<b>{p['slot']}</b> • {str(p['nome']).split()[-1] if p['nome'] != 'Vago' else 'Vago'}"
         for p in escalacao
     ]
     hovers = [
-        f"{p['slot']} | {p['nome']} ({p['pos_real']})<br>OVR: {p['ovr']} | Amarelos: {p['amarelos']} | Vermelhos: {p['vermelhos']}"
+        f"{p['slot']} | {p['nome']} ({p['pos_real']})<br>OVR: {p['ovr']} | CA: {p['amarelos']} | CV: {p['vermelhos']}"
         for p in escalacao
     ]
 
     fig.add_trace(go.Scatter(
         x=xs, y=ys,
         mode="markers+text",
-        marker=dict(size=30, color=cores, line=dict(color="#FFFFFF", width=2)),
+        marker=dict(size=34, color=cores, line=dict(color="#FFFFFF", width=2)),
         text=textos_circulo,
         textposition="middle center",
-        textfont=dict(color="#FFFFFF", size=11, family="sans-serif"),
+        textfont=dict(color="#FFFFFF", size=12),
         hovertext=hovers,
         hoverinfo="text",
         showlegend=False
     ))
 
     fig.add_trace(go.Scatter(
-        x=xs, y=[y - 4.8 for y in ys],
+        x=xs, y=[y - 5.5 for y in ys],
         mode="text",
         text=labels_abaixo,
         textposition="bottom center",
-        textfont=dict(color="#FFFFFF", size=10, family="sans-serif"),
-        hoverinfo="skip",
+        textfont=dict(color="#FFFFFF", size=10),
+        hoverinfo="none",
         showlegend=False
     ))
 
     fig.update_layout(
-        height=490,
+        height=500,
         margin=dict(l=6, r=6, t=8, b=8),
         xaxis=dict(range=[0, 100], visible=False, fixedrange=True),
-        yaxis=dict(range=[-3, 102], visible=False, fixedrange=True),
+        yaxis=dict(range=[-6, 103], visible=False, fixedrange=True),
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#1E6B43"
     )
@@ -1087,24 +1101,23 @@ elif menu == "🎯 Tática e Treino":
                 slots_esquema = ESQUEMAS_TATICOS[esquema_sel]
                 escalacao = escalar_automatico(df_elenco_campo, slots_esquema)
 
-                # Se houver escalação salva e o usuário escolher o modo ou clicar em carregar
                 if modo_esc == "Salva no Sheets":
                     escalacao, achou = aplicar_escalacao_salva(df_elenco_campo, escalacao, df_escalacao_salva, esquema_sel)
                     if not achou:
                         st.info(f"Nenhuma escalação salva ainda para {esquema_sel}. Mostrando automática por OVR.")
 
                 if modo_esc == "Manual por Vaga":
-                    # Parte da salva no Sheets (se existir) para facilitar ajustes incrementais
                     escalacao, _ = aplicar_escalacao_salva(df_elenco_campo, escalacao, df_escalacao_salva, esquema_sel)
                     nomes_disp = df_elenco_campo.sort_values(by='OVR', ascending=False)['Nome'].tolist()
                     with st.expander("Ajustar 11 Inicial", expanded=True):
                         for i, item in enumerate(escalacao):
-                            idx_def = nomes_disp.index(item['nome']) if item['nome'] in nomes_disp else 0
+                            chave_slot = f"slot_man_{esquema_sel}_{i}"
+                            if chave_slot not in st.session_state or st.session_state[chave_slot] not in nomes_disp:
+                                st.session_state[chave_slot] = item['nome'] if item['nome'] in nomes_disp else nomes_disp[0]
                             escolhido = st.selectbox(
                                 f"{item['slot']} ({'/'.join(item['pos_alvo'])})",
                                 nomes_disp,
-                                index=idx_def,
-                                key=f"slot_man_{esquema_sel}_{i}"
+                                key=chave_slot
                             )
                             jog_m = df_elenco_campo[df_elenco_campo['Nome'] == escolhido].iloc[0]
                             escalacao[i].update({
@@ -1116,7 +1129,6 @@ elif menu == "🎯 Tática e Treino":
                                 'improvisado': jog_m['Posição'] not in item['pos_alvo']
                             })
 
-                # Botões de persistência no Google Sheets
                 b_c1, b_c2 = st.columns(2)
                 if b_c1.button("💾 Salvar Escalação no Sheets", type="primary", use_container_width=True):
                     novas_linhas = pd.DataFrame([
@@ -1133,13 +1145,18 @@ elif menu == "🎯 Tática e Treino":
 
                 if b_c2.button("🔄 Carregar Salva do Sheets", use_container_width=True):
                     df_recarregada = carregar_aba("Escalacao", COLS_ESCALACAO)
-                    escalacao, achou = aplicar_escalacao_salva(df_elenco_campo, escalacao, df_recarregada, esquema_sel)
+                    escalacao_sync, achou = aplicar_escalacao_salva(df_elenco_campo, escalacao, df_recarregada, esquema_sel)
                     if achou:
+                        nomes_disp = df_elenco_campo.sort_values(by='OVR', ascending=False)['Nome'].tolist()
+                        for i, p_sync in enumerate(escalacao_sync):
+                            if p_sync['nome'] in nomes_disp:
+                                st.session_state[f"slot_man_{esquema_sel}_{i}"] = p_sync['nome']
+                        st.session_state["modo_esc_campo"] = "Salva no Sheets"
                         st.success(f"Escalação salva de {esquema_sel} carregada!")
+                        st.rerun()
                     else:
                         st.warning(f"Nenhuma escalação salva encontrada para {esquema_sel}.")
 
-                # Métricas por setor (Defesa, Meio-Campo, Ataque)
                 def_ovrs = [p['ovr'] for p in escalacao if p['setor'] == 'Defesa' and p['ovr'] > 0]
                 mei_ovrs = [p['ovr'] for p in escalacao if p['setor'] == 'Meio-Campo' and p['ovr'] > 0]
                 ata_ovrs = [p['ovr'] for p in escalacao if p['setor'] == 'Ataque' and p['ovr'] > 0]
@@ -1150,10 +1167,14 @@ elif menu == "🎯 Tática e Treino":
                 s_c3.metric("OVR Ataque", f"{(sum(ata_ovrs)/len(ata_ovrs)):.1f}" if ata_ovrs else "-")
 
                 fig_campo = desenhar_campo_tatico(escalacao)
-                st.plotly_chart(fig_campo, use_container_width=True)
+                resumo_nomes = "|".join([f"{p['slot']}:{p['nome']}:{p['ovr']}" for p in escalacao])
+                st.plotly_chart(
+                    fig_campo,
+                    use_container_width=True,
+                    key=f"campo_{esquema_sel}_{modo_esc}_{abs(hash(resumo_nomes))}"
+                )
                 st.caption("Legenda: Azul = Titular na posição | Âmbar = Improvisado ou >= 2 amarelos | Vermelho = Expulso/Suspenso")
 
-                # Alertas de disciplina e lacunas
                 alertas = []
                 for p in escalacao:
                     if p['vermelhos'] > 0:
