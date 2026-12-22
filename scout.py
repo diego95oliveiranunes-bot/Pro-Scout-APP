@@ -491,25 +491,25 @@ elif menu == "🏆 Metas (1 a 5 Temp.)":
 elif menu == "💰 Teto & Finanças":
     st.subheader("Controle de Teto & Gastos")
 
-    tab_painel, tab_lancar = st.tabs(["Painel do Teto", "Lançar Movimentação"])
+    tab_painel, tab_lancar, tab_sim = st.tabs(["Painel do Teto", "Lançar Movimentação", "Simulador"])
+
+    temp_sel = st.selectbox("Temporada de Referência:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"], key="fin_temp_ref")
+    df_f = df_fin[df_fin['Temporada'] == temp_sel].copy() if not df_fin.empty else pd.DataFrame(columns=COLS_FIN)
+
+    if not df_f.empty:
+        df_f['Valor (€M)'] = pd.to_numeric(df_f['Valor (€M)'], errors='coerce').fillna(0.0)
+        teto_total = float(df_f[df_f['Tipo'] == 'Teto/Orçamento']['Valor (€M)'].sum())
+        gastos_df = df_f[df_f['Tipo'] == 'Gasto']
+        gasto_total = float(gastos_df['Valor (€M)'].sum())
+        saldo = teto_total - gasto_total
+    else:
+        teto_total, gasto_total, saldo, gastos_df = 0.0, 0.0, 0.0, pd.DataFrame()
 
     with tab_painel:
-        temp_sel = st.selectbox("Temporada:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"])
-        df_f = df_fin[df_fin['Temporada'] == temp_sel].copy() if not df_fin.empty else pd.DataFrame(columns=COLS_FIN)
-
-        if not df_f.empty:
-            df_f['Valor (€M)'] = pd.to_numeric(df_f['Valor (€M)'], errors='coerce').fillna(0.0)
-            teto_total = df_f[df_f['Tipo'] == 'Teto/Orçamento']['Valor (€M)'].sum()
-            gastos_df = df_f[df_f['Tipo'] == 'Gasto']
-            gasto_total = gastos_df['Valor (€M)'].sum()
-            saldo = teto_total - gasto_total
-        else:
-            teto_total, gasto_total, saldo, gastos_df = 0.0, 0.0, 0.0, pd.DataFrame()
-
         f1, f2 = st.columns(2)
-        f1.metric("Teto Definido", f"€ {teto_total:.1f}M")
-        f2.metric("Total Gasto", f"€ {gasto_total:.1f}M")
-        st.metric("Saldo Disponível no Teto", f"€ {saldo:.1f}M", delta=f"{'Dentro' if saldo >= 0 else 'ESTOURADO'} do limite")
+        f1.metric("Teto Definido", f"€ {teto_total:.2f}M")
+        f2.metric("Total Gasto", f"€ {gasto_total:.2f}M")
+        st.metric("Saldo Disponível no Teto", f"€ {saldo:.2f}M", delta=f"{'Dentro' if saldo >= 0 else 'ESTOURADO'} do limite")
 
         if teto_total > 0:
             pct_uso = (gasto_total / teto_total) * 100
@@ -547,7 +547,7 @@ elif menu == "💰 Teto & Finanças":
     with tab_lancar:
         tipo_l = st.selectbox("Tipo:", ["Teto/Orçamento", "Gasto"])
         cat_l = st.selectbox("Categoria:", ["Salários (Anual)", "Luvas e Bônus", "Contratações", "Teto Geral"])
-        temp_l = st.selectbox("Temporada do Lançamento:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"])
+        temp_l = st.selectbox("Temporada do Lançamento:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"], index=["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"].index(temp_sel))
         desc_l = st.text_input("Descrição (ex: Luvas de assinatura - Atacante)")
         val_l = st.number_input("Valor (€M)", min_value=0.0, step=0.5, value=1.0)
 
@@ -560,6 +560,172 @@ elif menu == "💰 Teto & Finanças":
             if salvar_aba("Financeiro", df_fin_novo):
                 st.success("Lançamento registrado.")
                 st.rerun()
+
+    with tab_sim:
+        modo_sim = st.radio("Modo da Simulação:", ["Contratação", "Renovação de Contrato"], horizontal=True)
+
+        if modo_sim == "Contratação":
+            st.markdown("##### Simulador de Impacto no Teto (Contratação)")
+            alvo_nome = st.text_input("Nome do Reforço (opcional)", placeholder="Ex: Jogador Alvo")
+
+            s1, s2 = st.columns(2)
+            passe_m = s1.number_input("Passe / Transferência (€M)", min_value=0.0, step=0.5, value=4.0)
+            salario_mensal_k = s2.number_input("Salário Mensal (€k/mês)", min_value=0.0, step=10.0, value=120.0)
+
+            s3, s4 = st.columns(2)
+            luvas_m = s3.number_input("Luvas (€M)", min_value=0.0, step=0.25, value=1.0)
+            bonus_m = s4.number_input("Bônus / Metas (€M)", min_value=0.0, step=0.25, value=0.5)
+
+            salario_anual_m = (float(salario_mensal_k) * 12.0) / 1000.0
+            custo_total_reforco = float(passe_m) + salario_anual_m + float(luvas_m) + float(bonus_m)
+            novo_gasto_total = gasto_total + custo_total_reforco
+            novo_saldo = teto_total - novo_gasto_total
+            novo_pct_uso = (novo_gasto_total / teto_total * 100.0) if teto_total > 0 else 0.0
+
+            r1, r2 = st.columns(2)
+            r1.metric("Salário Anual (Est.)", f"€ {salario_anual_m:.2f}M")
+            r2.metric("Pacote Total (1º Ano)", f"€ {custo_total_reforco:.2f}M")
+
+            r3, r4 = st.columns(2)
+            r3.metric("Novo Gasto Projetado", f"€ {novo_gasto_total:.2f}M")
+            r4.metric("Saldo Pós-Fechamento", f"€ {novo_saldo:.2f}M", delta=f"{novo_pct_uso:.1f}% do teto")
+
+            if teto_total <= 0:
+                st.warning(f"Cadastre um 'Teto/Orçamento' para {temp_sel} para validar o percentual de uso.")
+            elif novo_saldo < 0:
+                st.error(f"Estoura o teto de {temp_sel} em € {abs(novo_saldo):.2f}M.")
+            elif novo_pct_uso > 85:
+                st.warning(f"Atenção: operação em zona de alerta ({novo_pct_uso:.1f}% do teto).")
+            else:
+                st.success(f"Aprovado no teto: restarão € {novo_saldo:.2f}M em {temp_sel}.")
+
+            comp_df = pd.DataFrame({
+                'Cenário': ['Atual', 'Projetado'],
+                'Gasto (€M)': [gasto_total, novo_gasto_total]
+            })
+            fig_sim = px.bar(comp_df, x='Cenário', y='Gasto (€M)', text_auto='.2f', color='Cenário',
+                             color_discrete_map={'Atual': '#1D4ED8', 'Projetado': '#DC2626' if novo_saldo < 0 else '#0F766E'})
+            if teto_total > 0:
+                fig_sim.add_hline(y=teto_total, line_dash="dash", line_color="#0F172A", annotation_text="Teto")
+            fig_sim.update_layout(template="plotly_white", height=240, showlegend=False,
+                                  margin=dict(l=0, r=10, t=20, b=0), paper_bgcolor='#FFFFFF', plot_bgcolor='#F8FAFC')
+            st.plotly_chart(fig_sim, use_container_width=True)
+
+            if st.button("Efetivar Pacote no Sheets", type="primary", use_container_width=True):
+                rotulo = alvo_nome.strip() if alvo_nome.strip() else "Reforço Simulado"
+                linhas_novas = []
+                if passe_m > 0:
+                    linhas_novas.append({'Categoria': 'Contratações', 'Tipo': 'Gasto', 'Descrição': f"Passe - {rotulo}", 'Valor (€M)': float(passe_m), 'Temporada': temp_sel})
+                if salario_anual_m > 0:
+                    linhas_novas.append({'Categoria': 'Salários (Anual)', 'Tipo': 'Gasto', 'Descrição': f"Salário anual - {rotulo}", 'Valor (€M)': round(salario_anual_m, 4), 'Temporada': temp_sel})
+                if luvas_m > 0:
+                    linhas_novas.append({'Categoria': 'Luvas e Bônus', 'Tipo': 'Gasto', 'Descrição': f"Luvas - {rotulo}", 'Valor (€M)': float(luvas_m), 'Temporada': temp_sel})
+                if bonus_m > 0:
+                    linhas_novas.append({'Categoria': 'Luvas e Bônus', 'Tipo': 'Gasto', 'Descrição': f"Bônus - {rotulo}", 'Valor (€M)': float(bonus_m), 'Temporada': temp_sel})
+
+                if linhas_novas:
+                    df_fin_novo = pd.concat([df_fin, pd.DataFrame(linhas_novas)], ignore_index=True)
+                    if salvar_aba("Financeiro", df_fin_novo):
+                        st.success(f"Pacote de {rotulo} salvo em {temp_sel}.")
+                        st.rerun()
+                else:
+                    st.info("Informe algum valor maior que zero para efetivar.")
+
+        else:
+            st.markdown("##### Simulador de Renovação (Impacto Marginal)")
+            if not df_atual.empty:
+                nomes_ren = df_atual['Nome'].unique().tolist()
+                atleta_ren = st.selectbox("Atleta para Renovar:", nomes_ren, key="ren_atleta")
+                row_ren = df_atual[df_atual['Nome'] == atleta_ren].iloc[0]
+                sal_atual_k = float(row_ren.get('Salário (€k/mês)', 0.0))
+            else:
+                atleta_ren = "Atleta"
+                sal_atual_k = 0.0
+
+            r_c1, r_c2 = st.columns(2)
+            sal_novo_k = r_c1.number_input("Novo Salário (€k/mês)", min_value=0.0, step=5.0, value=max(sal_atual_k, 60.0))
+            anos_vinculo = r_c2.number_input("Novo Vínculo (anos)", min_value=1, max_value=5, step=1, value=3)
+
+            r_c3, r_c4 = st.columns(2)
+            luvas_ren_m = r_c3.number_input("Luvas de Renovação (€M)", min_value=0.0, step=0.25, value=0.5)
+            bonus_ren_m = r_c4.number_input("Bônus / Gatilhos (€M)", min_value=0.0, step=0.25, value=0.25)
+
+            delta_mensal_k = float(sal_novo_k) - sal_atual_k
+            delta_anual_m = (delta_mensal_k * 12.0) / 1000.0
+            custo_1ano_ren = delta_anual_m + float(luvas_ren_m) + float(bonus_ren_m)
+            compromisso_total_m = (delta_anual_m * int(anos_vinculo)) + float(luvas_ren_m) + float(bonus_ren_m)
+
+            novo_gasto_ren = gasto_total + custo_1ano_ren
+            novo_saldo_ren = teto_total - novo_gasto_ren
+            novo_pct_ren = (novo_gasto_ren / teto_total * 100.0) if teto_total > 0 else 0.0
+
+            m_r1, m_r2 = st.columns(2)
+            m_r1.metric("Salário Atual", f"€ {sal_atual_k:.0f}k/mês")
+            m_r2.metric("Delta Mensal", f"{delta_mensal_k:+.0f}k/mês")
+
+            m_r3, m_r4 = st.columns(2)
+            m_r3.metric("Impacto 1º Ano", f"€ {custo_1ano_ren:+.2f}M")
+            m_r4.metric(f"Compromisso ({int(anos_vinculo)}a)", f"€ {compromisso_total_m:+.2f}M")
+
+            if teto_total <= 0:
+                st.warning(f"Cadastre um 'Teto/Orçamento' para {temp_sel} para validar o percentual de uso.")
+            elif novo_saldo_ren < 0:
+                st.error(f"Estoura o teto de {temp_sel} em € {abs(novo_saldo_ren):.2f}M.")
+            elif novo_pct_ren > 85:
+                st.warning(f"Atenção: operação em zona de alerta ({novo_pct_ren:.1f}% do teto).")
+            else:
+                st.success(f"Aprovado no teto: saldo pós-renovação de € {novo_saldo_ren:.2f}M ({novo_pct_ren:.1f}% do teto).")
+
+            comp_ren_df = pd.DataFrame({
+                'Cenário': ['Atual', 'Pós-Renovação'],
+                'Gasto (€M)': [gasto_total, novo_gasto_ren]
+            })
+            fig_ren = px.bar(comp_ren_df, x='Cenário', y='Gasto (€M)', text_auto='.2f', color='Cenário',
+                             color_discrete_map={'Atual': '#1D4ED8', 'Pós-Renovação': '#DC2626' if novo_saldo_ren < 0 else '#0F766E'})
+            if teto_total > 0:
+                fig_ren.add_hline(y=teto_total, line_dash="dash", line_color="#0F172A", annotation_text="Teto")
+            fig_ren.update_layout(template="plotly_white", height=240, showlegend=False,
+                                  margin=dict(l=0, r=10, t=20, b=0), paper_bgcolor='#FFFFFF', plot_bgcolor='#F8FAFC')
+            st.plotly_chart(fig_ren, use_container_width=True)
+
+            if st.button("Efetivar Renovação no Sheets", type="primary", use_container_width=True):
+                linhas_ren = []
+                if abs(delta_anual_m) > 0:
+                    linhas_ren.append({
+                        'Categoria': 'Salários (Anual)',
+                        'Tipo': 'Gasto',
+                        'Descrição': f"Ajuste salarial ({int(anos_vinculo)}a) - {atleta_ren}",
+                        'Valor (€M)': round(delta_anual_m, 4),
+                        'Temporada': temp_sel
+                    })
+                if luvas_ren_m > 0:
+                    linhas_ren.append({
+                        'Categoria': 'Luvas e Bônus',
+                        'Tipo': 'Gasto',
+                        'Descrição': f"Luvas renovação - {atleta_ren}",
+                        'Valor (€M)': float(luvas_ren_m),
+                        'Temporada': temp_sel
+                    })
+                if bonus_ren_m > 0:
+                    linhas_ren.append({
+                        'Categoria': 'Luvas e Bônus',
+                        'Tipo': 'Gasto',
+                        'Descrição': f"Bônus renovação - {atleta_ren}",
+                        'Valor (€M)': float(bonus_ren_m),
+                        'Temporada': temp_sel
+                    })
+
+                if linhas_ren:
+                    df_fin_novo = pd.concat([df_fin, pd.DataFrame(linhas_ren)], ignore_index=True)
+                    if salvar_aba("Financeiro", df_fin_novo):
+                        df_jog_upd = df_atual.drop(columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore').copy()
+                        df_jog_upd.loc[df_jog_upd['Nome'] == atleta_ren, 'Salário (€k/mês)'] = float(sal_novo_k)
+                        df_jog_upd = calcular_participacoes(df_jog_upd)
+                        salvar_aba("Jogadores", df_jog_upd)
+                        st.success(f"Renovação de {atleta_ren} salva em {temp_sel}.")
+                        st.rerun()
+                else:
+                    st.info("Informe alteração salarial, luvas ou bônus para registrar.")
 
 # ==========================================
 # PÁGINA 4: EVOLUÇÃO DO PLANTEL
