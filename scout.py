@@ -6,102 +6,123 @@ import gspread
 from google.oauth2.service_account import Credentials
 from gspread_dataframe import set_with_dataframe, get_as_dataframe
 import json
-import os
 
-# 1. LAYOUT ALTERADO PARA 'centered' (Melhor adaptação em telas de celular)
+# 1. LAYOUT MOBILE-FIRST
 st.set_page_config(page_title="ProScout Mobile", layout="centered", page_icon="📱")
 
 # --- ESTILIZAÇÃO VISUAL (Mobile-Friendly) ---
 st.markdown("""
     <style>
-    /* Ajustes para os Cards no celular */
     div[data-testid="metric-container"] {
         background-color: #FFFFFF;
         border: 1px solid #E2E8F0;
-        padding: 10px; /* Reduzido para caber melhor no mobile */
-        border-radius: 8px;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        padding: 10px 12px;
+        border-radius: 10px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.06);
         border-left: 4px solid #2E7D32;
     }
     div[data-testid="metric-container"] label {
-        color: #718096 !important;
+        color: #64748B !important;
         font-weight: 600;
-        font-size: 0.85rem; /* Texto menor para não quebrar linha */
+        font-size: 0.8rem;
     }
     div[data-testid="metric-container"] div {
-        color: #1A365D !important;
-        font-size: 1.5rem !important; /* Números mais proporcionais */
+        color: #0F172A !important;
+        font-size: 1.35rem !important;
+        font-weight: 700;
     }
-    
-    /* Melhorando a rolagem horizontal de Tabs no celular */
     .stTabs [data-baseweb="tab-list"] {
-        gap: 10px;
+        gap: 8px;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
     }
-    
-    /* Ocultar menus desnecessários do Streamlit */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
-    
-    /* Reduzir margens gerais no celular */
     .block-container {
-        padding-top: 2rem;
+        padding-top: 1.5rem;
         padding-bottom: 2rem;
-        padding-left: 1rem;
-        padding-right: 1rem;
+        padding-left: 0.8rem;
+        padding-right: 0.8rem;
     }
     </style>
 """, unsafe_allow_html=True)
 
 # ==========================================
-# CONEXÃO COM GOOGLE SHEETS
+# CONEXÃO E GESTÃO DO GOOGLE SHEETS
 # ==========================================
 @st.cache_resource
 def get_gspread_client():
     try:
         creds_dict = json.loads(st.secrets["google_credentials"])
-        scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+        scopes = [
+            "https://www.googleapis.com/auth/spreadsheets",
+            "https://www.googleapis.com/auth/drive"
+        ]
         creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
-        client = gspread.authorize(creds)
-        return client
+        return gspread.authorize(creds)
     except Exception as e:
         st.error(f"Erro nas credenciais: {e}")
         return None
 
-def carregar_dados():
+def get_or_create_worksheet(sheet_name, rows=100, cols=20):
     client = get_gspread_client()
-    if client:
-        try:
-            sheet = client.open("Database_Scout").worksheet("Jogadores")
-            df = get_as_dataframe(sheet, evaluate_formulas=True)
-            df = df.dropna(how='all').dropna(axis=1, how='all')
-            if df.empty or 'Nome' not in df.columns:
-                return pd.DataFrame()
-            estatisticas_novas = ['Gols', 'Assistências', 'Chutes Certos', 'Passes Certos', 'Desarmes', 'Clean Sheets']
-            for col in estatisticas_novas:
+    if not client:
+        return None
+    sh = client.open("Database_Scout")
+    try:
+        return sh.worksheet(sheet_name)
+    except gspread.WorksheetNotFound:
+        return sh.add_worksheet(title=sheet_name, rows=str(rows), cols=str(cols))
+
+def carregar_aba(aba_nome, colunas_padrao=None):
+    try:
+        ws = get_or_create_worksheet(aba_nome)
+        if not ws:
+            return pd.DataFrame(columns=colunas_padrao or [])
+        df = get_as_dataframe(ws, evaluate_formulas=True)
+        df = df.dropna(how='all').dropna(axis=1, how='all')
+        if df.empty:
+            return pd.DataFrame(columns=colunas_padrao or [])
+        if colunas_padrao:
+            for col in colunas_padrao:
                 if col not in df.columns:
                     df[col] = 0
-            return df
-        except Exception:
-            return pd.DataFrame()
-    return pd.DataFrame()
+        return df
+    except Exception:
+        return pd.DataFrame(columns=colunas_padrao or [])
 
-def salvar_dados(df_novo):
-    client = get_gspread_client()
-    if client:
-        try:
-            sheet = client.open("Database_Scout").worksheet("Jogadores")
-            sheet.clear()
-            set_with_dataframe(sheet, df_novo)
+def salvar_aba(aba_nome, df_novo):
+    try:
+        ws = get_or_create_worksheet(aba_nome)
+        if ws:
+            ws.clear()
+            set_with_dataframe(ws, df_novo)
             return True
-        except Exception:
-            return False
+    except Exception:
+        return False
     return False
 
-df_atual = carregar_dados()
+# --- CARREGAMENTO DOS DADOS ---
+COLS_JOGADORES_NOVAS = [
+    'Gols', 'Assistências', 'Chutes Certos', 'Passes Certos',
+    'Desarmes', 'Clean Sheets', 'OVR Inicial', 'Salário (€k/mês)'
+]
+df_atual = carregar_aba("Jogadores", COLS_JOGADORES_NOVAS)
+if not df_atual.empty:
+    # Garante OVR Inicial preenchido para quem já estava no banco
+    df_atual['OVR'] = pd.to_numeric(df_atual['OVR'], errors='coerce').fillna(70)
+    df_atual['OVR Inicial'] = pd.to_numeric(df_atual['OVR Inicial'], errors='coerce')
+    df_atual['OVR Inicial'] = df_atual['OVR Inicial'].where(df_atual['OVR Inicial'] > 0, df_atual['OVR'])
+    df_atual['Salário (€k/mês)'] = pd.to_numeric(df_atual['Salário (€k/mês)'], errors='coerce').fillna(0.0)
+    df_atual['Evolução'] = (df_atual['OVR'] - df_atual['OVR Inicial']).astype(int)
 
-# --- CONFIGURAÇÕES TÁTICAS (MANTIDAS) ---
+COLS_METAS = ['ID', 'Prazo', 'Temporada', 'Categoria', 'Meta', 'Status', 'Progresso (%)']
+df_metas = carregar_aba("Metas", COLS_METAS)
+
+COLS_FIN = ['Categoria', 'Tipo', 'Descrição', 'Valor (€M)', 'Temporada']
+df_fin = carregar_aba("Financeiro", COLS_FIN)
+
+# --- CONFIGURAÇÕES TÁTICAS ---
 SUGESTOES_POSICAO = {
     "Goleiro": ["Reflexo", "Elasticidade", "Saída de Gol", "Posicionamento", "Jogo com os Pés", "Comunicação"],
     "Zagueiro": ["Posicionamento", "Força", "Impulsão", "Cabeceio", "Divididas", "Desarme"],
@@ -116,7 +137,10 @@ SUGESTOES_POSICAO = {
     "Ponta Esquerdo": ["Velocidade", "Drible", "Agilidade", "Cruzamento", "Finalização", "Controle de Bola"],
     "Centroavante": ["Finalização", "Posicionamento", "Força", "Cabeceio", "Impulsão", "Controle de Bola"]
 }
-TODOS_ATRIBUTOS = list(set([item for sublist in SUGESTOES_POSICAO.values() for item in sublist] + ["Resistência", "Interceptação", "Divididas", "Passe Curto", "Drible", "Cruzamento"]))
+TODOS_ATRIBUTOS = list(set(
+    [item for sublist in SUGESTOES_POSICAO.values() for item in sublist] +
+    ["Resistência", "Interceptação", "Divididas", "Passe Curto", "Drible", "Cruzamento"]
+))
 
 ESTILOS_TATICOS = {
     "Gegenpressing": ["Resistência", "Agilidade", "Divididas", "Velocidade", "Interceptação"],
@@ -143,92 +167,299 @@ FUNCOES_TATICAS = {
 }
 
 # ==========================================
-# MENU LATERAL (No celular, vira o menu hambúrguer)
+# MENU LATERAL
 # ==========================================
-st.sidebar.title("📱 Menu Scout")
+st.sidebar.title("📱 ProScout Carreira")
 st.sidebar.markdown("---")
 menu = st.sidebar.radio("Navegação:", [
-    "🏠 Visão do Plantel", 
-    "🔍 Olheiros (Adicionar)", 
-    "🎯 Tática e Treino", 
+    "🏠 Dashboard & Elenco",
+    "🏆 Metas (1 a 5 Temp.)",
+    "💰 Teto & Finanças",
+    "📈 Evolução do Plantel",
+    "🔍 Olheiros (Cadastro)",
+    "🎯 Tática e Treino",
     "📊 Ranking da Temporada",
     "⚙️ Ajustes (Banco)"
 ])
 
 # ==========================================
-# PÁGINA 1: VISÃO DO PLANTEL
+# PÁGINA 1: DASHBOARD & ELENCO
 # ==========================================
-if menu == "🏠 Visão do Plantel":
-    st.subheader("📋 Meu Elenco")
-    
-    if not df_atual.empty:
-        df_elenco = df_atual[df_atual['Status'] == 'Meu Elenco']
+if menu == "🏠 Dashboard & Elenco":
+    st.subheader("🏠 Visão Geral do Clube")
+
+    if not df_atual.empty and 'Status' in df_atual.columns:
+        df_elenco = df_atual[df_atual['Status'] == 'Meu Elenco'].copy()
         if not df_elenco.empty:
-            # Layout em Grid 2x2 (Perfeito para telas estreitas de celular)
             c1, c2 = st.columns(2)
-            c1.metric("Atletas", len(df_elenco))
-            c2.metric("OVR Médio", round(df_elenco['OVR'].mean(), 1))
-            
+            c1.metric("Atletas no Elenco", len(df_elenco))
+            c2.metric("OVR Médio", f"{df_elenco['OVR'].mean():.1f}")
+
             c3, c4 = st.columns(2)
-            c3.metric("Idade Média", round(df_elenco['Idade'].mean(), 1))
-            c4.metric("Valor Total", f"€ {df_elenco['Valor (€M)'].sum():.1f}M")
-            
+            c3.metric("Idade Média", f"{df_elenco['Idade'].mean():.1f} anos")
+            c4.metric("Valor do Plantel", f"€ {df_elenco['Valor (€M)'].sum():.1f}M")
+
+            # Mini resumo de folha salarial e evolução
+            folha_mensal = df_elenco['Salário (€k/mês)'].sum()
+            maior_evolucao = df_elenco.sort_values(by='Evolução', ascending=False).iloc[0]
+            c5, c6 = st.columns(2)
+            c5.metric("Folha Mensal", f"€ {folha_mensal:.0f}k")
+            c6.metric("Destaque Evolução", f"{maior_evolucao['Nome']}", f"+{int(maior_evolucao['Evolução'])} OVR")
+
             st.markdown("---")
-            st.markdown("##### Relação de Jogadores (Deslize ▶)")
-            # Reduzidas as colunas para não ficar gigante no celular
-            colunas_mobile = ['Nome', 'Posição', 'Idade', 'OVR', 'Potencial']
-            st.dataframe(df_elenco[colunas_mobile].sort_values(by='OVR', ascending=False), use_container_width=True, hide_index=True)
+            # Gráfico dinâmico: OVR Médio por Setor/Posição
+            st.markdown("##### 📊 Força por Posição (OVR Médio)")
+            ovr_pos = df_elenco.groupby('Posição', as_index=False)['OVR'].mean().sort_values('OVR', ascending=True)
+            fig_pos = px.bar(ovr_pos, x='OVR', y='Posição', orientation='h', text_auto='.1f',
+                             color='OVR', color_continuous_scale='Greens')
+            fig_pos.update_layout(template="plotly_white", height=280, margin=dict(l=0, r=10, t=10, b=0),
+                                  coloraxis_showscale=False, xaxis_range=[50, 99])
+            st.plotly_chart(fig_pos, use_container_width=True)
+
+            # Resumo rápido das Metas
+            if not df_metas.empty:
+                concluidas = len(df_metas[df_metas['Status'] == 'Concluída'])
+                st.progress(int((concluidas / len(df_metas)) * 100), text=f"Metas concluídas: {concluidas}/{len(df_metas)}")
+
+            st.markdown("##### 📋 Elenco Principal")
+            colunas_mobile = ['Nome', 'Posição', 'Idade', 'OVR', 'Evolução', 'Potencial']
+            st.dataframe(
+                df_elenco[colunas_mobile].sort_values(by='OVR', ascending=False),
+                use_container_width=True, hide_index=True
+            )
         else:
             st.info("Sem jogadores no elenco. Cadastre em 'Olheiros'.")
     else:
         st.info("Banco de dados vazio.")
 
 # ==========================================
-# PÁGINA 2: CENTRAL DE OLHEIROS
+# PÁGINA 2: METAS (CURTO, TEMPORADA E 5 ANOS)
 # ==========================================
-elif menu == "🔍 Olheiros (Adicionar)":
+elif menu == "🏆 Metas (1 a 5 Temp.)":
+    st.subheader("🏆 Planejamento de Metas")
+
+    tab_visao, tab_nova = st.tabs(["📋 Acompanhar", "➕ Nova Meta"])
+
+    with tab_visao:
+        if not df_metas.empty:
+            filtro_prazo = st.selectbox("Filtrar por horizonte:", ["Todas", "Temporada Atual", "Curto Prazo (1-2 Temp.)", "Longo Prazo (3-5 Temp.)"])
+            df_m_show = df_metas.copy()
+            if filtro_prazo != "Todas":
+                df_m_show = df_m_show[df_m_show['Prazo'] == filtro_prazo]
+
+            total = len(df_m_show)
+            conc = len(df_m_show[df_m_show['Status'] == 'Concluída'])
+            prog_medio = pd.to_numeric(df_m_show['Progresso (%)'], errors='coerce').fillna(0).mean() if total > 0 else 0
+
+            m1, m2 = st.columns(2)
+            m1.metric("Metas Concluídas", f"{conc}/{total}")
+            m2.metric("Progresso Médio", f"{prog_medio:.0f}%")
+
+            for idx, row in df_m_show.iterrows():
+                prog = int(pd.to_numeric(row.get('Progresso (%)', 0), errors='coerce') or 0)
+                icone = "✅" if row['Status'] == 'Concluída' else ("🟡" if row['Status'] == 'Em Andamento' else "⚪")
+                with st.expander(f"{icone} [{row['Temporada']}] {row['Meta']}"):
+                    st.write(f"**Horizonte:** {row['Prazo']} | **Categoria:** {row['Categoria']}")
+                    st.progress(max(0, min(100, prog)), text=f"{prog}%")
+                    c_upd1, c_upd2 = st.columns(2)
+                    novo_prog = c_upd1.slider("Atualizar %", 0, 100, prog, key=f"mp_{idx}")
+                    novo_status = c_upd2.selectbox(
+                        "Status", ["Pendente", "Em Andamento", "Concluída"],
+                        index=["Pendente", "Em Andamento", "Concluída"].index(row['Status']) if row['Status'] in ["Pendente", "Em Andamento", "Concluída"] else 0,
+                        key=f"ms_{idx}"
+                    )
+                    if st.button("Salvar Progresso", key=f"btn_m_{idx}", use_container_width=True):
+                        df_metas.loc[idx, 'Progresso (%)'] = novo_prog
+                        df_metas.loc[idx, 'Status'] = "Concluída" if novo_prog == 100 else novo_status
+                        if salvar_aba("Metas", df_metas):
+                            st.success("Meta atualizada!")
+                            st.rerun()
+        else:
+            st.info("Nenhuma meta cadastrada ainda. Crie sua primeira na aba 'Nova Meta'!")
+
+    with tab_nova:
+        prazo_in = st.selectbox("Horizonte da Meta:", ["Temporada Atual", "Curto Prazo (1-2 Temp.)", "Longo Prazo (3-5 Temp.)"])
+        temp_in = st.selectbox("Temporada Alvo:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"])
+        cat_in = st.selectbox("Categoria:", ["Títulos/Esportivo", "Financeiro", "Base/Juventude", "Contratações", "Evolução de Elenco"])
+        meta_txt = st.text_input("Descrição da Meta (ex: Vencer a Copa Nacional, Zerar dívida, 3 da base no titular)")
+        prog_ini = st.slider("Progresso Inicial (%)", 0, 100, 0)
+
+        if st.button("➕ Adicionar Meta", type="primary", use_container_width=True):
+            if meta_txt.strip():
+                novo_id = len(df_metas) + 1
+                nova_meta = pd.DataFrame([{
+                    'ID': novo_id,
+                    'Prazo': prazo_in,
+                    'Temporada': temp_in,
+                    'Categoria': cat_in,
+                    'Meta': meta_txt.strip(),
+                    'Status': 'Concluída' if prog_ini == 100 else ('Em Andamento' if prog_ini > 0 else 'Pendente'),
+                    'Progresso (%)': prog_ini
+                }])
+                df_metas_novo = pd.concat([df_metas, nova_meta], ignore_index=True)
+                if salvar_aba("Metas", df_metas_novo):
+                    st.success("Meta salva no Google Sheets!")
+                    st.rerun()
+            else:
+                st.warning("Escreva a descrição da meta.")
+
+# ==========================================
+# PÁGINA 3: TETO DE GASTOS & FINANÇAS
+# ==========================================
+elif menu == "💰 Teto & Finanças":
+    st.subheader("💰 Controle de Teto & Gastos")
+
+    tab_painel, tab_lancar = st.tabs(["📊 Painel do Teto", "➕ Lançar Movimentação"])
+
+    with tab_painel:
+        temp_sel = st.selectbox("Temporada:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"])
+        df_f = df_fin[df_fin['Temporada'] == temp_sel].copy() if not df_fin.empty else pd.DataFrame(columns=COLS_FIN)
+
+        if not df_f.empty:
+            df_f['Valor (€M)'] = pd.to_numeric(df_f['Valor (€M)'], errors='coerce').fillna(0.0)
+            teto_total = df_f[df_f['Tipo'] == 'Teto/Orçamento']['Valor (€M)'].sum()
+            gastos_df = df_f[df_f['Tipo'] == 'Gasto']
+            gasto_total = gastos_df['Valor (€M)'].sum()
+            saldo = teto_total - gasto_total
+        else:
+            teto_total, gasto_total, saldo, gastos_df = 0.0, 0.0, 0.0, pd.DataFrame()
+
+        f1, f2 = st.columns(2)
+        f1.metric("Teto Definido", f"€ {teto_total:.1f}M")
+        f2.metric("Total Gasto", f"€ {gasto_total:.1f}M")
+        st.metric("Saldo Disponível no Teto", f"€ {saldo:.1f}M", delta=f"{'Dentro' if saldo >= 0 else 'ESTOURADO'} do limite")
+
+        # Gráfico Gauge (Velocímetro) para uso do teto no mobile
+        if teto_total > 0:
+            pct_uso = (gasto_total / teto_total) * 100
+            fig_gauge = go.Figure(go.Indicator(
+                mode="gauge+number",
+                value=pct_uso,
+                number={'suffix': "%", 'font': {'size': 28}},
+                title={'text': "Uso do Teto da Temporada"},
+                gauge={
+                    'axis': {'range': [0, 120]},
+                    'bar': {'color': "#DC2626" if pct_uso > 100 else ("#F59E0B" if pct_uso > 85 else "#2E7D32")},
+                    'steps': [
+                        {'range': [0, 85], 'color': "#ECFDF5"},
+                        {'range': [85, 100], 'color': "#FFFBEB"},
+                        {'range': [100, 120], 'color': "#FEF2F2"}
+                    ]
+                }
+            ))
+            fig_gauge.update_layout(height=240, margin=dict(l=15, r=15, t=35, b=10))
+            st.plotly_chart(fig_gauge, use_container_width=True)
+
+        if not gastos_df.empty:
+            st.markdown("##### Gastos por Categoria (€M)")
+            g_cat = gastos_df.groupby('Categoria', as_index=False)['Valor (€M)'].sum()
+            fig_pie = px.pie(g_cat, values='Valor (€M)', names='Categoria', hole=0.5)
+            fig_pie.update_layout(height=260, margin=dict(l=0, r=0, t=10, b=10))
+            st.plotly_chart(fig_pie, use_container_width=True)
+
+            st.markdown("##### Histórico de Lançamentos")
+            st.dataframe(df_f[['Categoria', 'Tipo', 'Descrição', 'Valor (€M)']], use_container_width=True, hide_index=True)
+        else:
+            st.info(f"Nenhum lançamento em {temp_sel}. Defina o teto e lance seus gastos na aba ao lado.")
+
+    with tab_lancar:
+        tipo_l = st.selectbox("Tipo:", ["Teto/Orçamento", "Gasto"])
+        cat_l = st.selectbox("Categoria:", ["Salários (Anual)", "Luvas e Bônus", "Contratações", "Teto Geral"])
+        temp_l = st.selectbox("Temporada do Lançamento:", ["Temp 1", "Temp 2", "Temp 3", "Temp 4", "Temp 5"])
+        desc_l = st.text_input("Descrição (ex: Luvas de assinatura - Atacante)")
+        val_l = st.number_input("Valor (€M)", min_value=0.0, step=0.5, value=1.0)
+
+        if st.button("💾 Registrar Finanças", type="primary", use_container_width=True):
+            novo_l = pd.DataFrame([{
+                'Categoria': cat_l, 'Tipo': tipo_l,
+                'Descrição': desc_l or cat_l, 'Valor (€M)': val_l, 'Temporada': temp_l
+            }])
+            df_fin_novo = pd.concat([df_fin, novo_l], ignore_index=True)
+            if salvar_aba("Financeiro", df_fin_novo):
+                st.success("Lançamento registrado!")
+                st.rerun()
+
+# ==========================================
+# PÁGINA 4: EVOLUÇÃO DO PLANTEL
+# ==========================================
+elif menu == "📈 Evolução do Plantel":
+    st.subheader("📈 Quem está evoluindo mais?")
+
+    if not df_atual.empty:
+        df_ev = df_atual[df_atual['Status'] == 'Meu Elenco'].copy()
+        if not df_ev.empty:
+            df_ev = df_ev.sort_values(by='Evolução', ascending=False)
+            top_ev = df_ev.head(8)
+
+            e1, e2 = st.columns(2)
+            e1.metric("Evolução Média", f"+{df_ev['Evolução'].mean():.1f} OVR")
+            e2.metric("Maior Crescimento", f"+{int(top_ev.iloc[0]['Evolução'])} OVR", top_ev.iloc[0]['Nome'])
+
+            fig_ev = px.bar(
+                top_ev.sort_values(by='Evolução', ascending=True),
+                x='Evolução', y='Nome', orientation='h',
+                text='Evolução', color='Evolução', color_continuous_scale='Tealgrn'
+            )
+            fig_ev.update_traces(texttemplate='+%{text}', textposition='outside')
+            fig_ev.update_layout(template="plotly_white", height=320, margin=dict(l=0, r=20, t=15, b=0), coloraxis_showscale=False)
+            st.plotly_chart(fig_ev, use_container_width=True)
+
+            st.markdown("##### Tabela de Evolução vs Potencial")
+            df_ev['Falta p/ Teto'] = (df_ev['Potencial'] - df_ev['OVR']).astype(int)
+            st.dataframe(
+                df_ev[['Nome', 'Idade', 'OVR Inicial', 'OVR', 'Evolução', 'Falta p/ Teto']],
+                use_container_width=True, hide_index=True
+            )
+            st.caption("Dica: em 'Olheiros (Cadastro)', mantenha o OVR Inicial da temporada e atualize apenas o OVR atual.")
+        else:
+            st.info("Nenhum jogador no elenco.")
+    else:
+        st.info("Banco de dados vazio.")
+
+# ==========================================
+# PÁGINA 5: CENTRAL DE OLHEIROS
+# ==========================================
+elif menu == "🔍 Olheiros (Cadastro)":
     st.subheader("🔍 Gestão de Atletas")
-    
+
     tab_registro, tab_comparacao = st.tabs(["📝 Registrar/Editar", "⚔️ Comparar"])
-    
+
     with tab_registro:
-        # Tudo em uma coluna principal para fluir no scroll do celular
         nome_in = st.text_input("Nome do Atleta (Enter para buscar)").strip()
-        
+
         jog_dados = {}
         if nome_in and not df_atual.empty:
             busca = df_atual[df_atual['Nome'].str.lower() == nome_in.lower()]
             if not busca.empty:
                 jog_dados = busca.iloc[0].to_dict()
                 st.success("✅ Dados carregados!")
-        
+
         def get_index(lista, valor): return lista.index(valor) if valor in lista else 0
 
-        # Divisão 2x2 para inputs básicos economizando espaço vertical
         cx_stat, cx_pos = st.columns(2)
         status_in = cx_stat.selectbox("Status", ["Meu Elenco", "Alvo"], index=get_index(["Meu Elenco", "Alvo"], jog_dados.get('Status', 'Meu Elenco')))
         pos_in = cx_pos.selectbox("Posição", list(SUGESTOES_POSICAO.keys()), index=get_index(list(SUGESTOES_POSICAO.keys()), jog_dados.get('Posição', 'Centroavante')))
-        
-        with st.expander("👤 Perfil (Idade, OVR, Valor)", expanded=True):
-            # Grid 2x2 para celular
+
+        with st.expander("👤 Perfil, Evolução e Salário", expanded=True):
             cx1, cx2 = st.columns(2)
             idade_in = cx1.number_input("Idade", 15, 45, int(jog_dados.get('Idade', 22)))
-            ovr_in = cx2.number_input("OVR", 1, 99, int(jog_dados.get('OVR', 75)))
-            
+            ovr_in = cx2.number_input("OVR Atual", 1, 99, int(jog_dados.get('OVR', 75)))
+
             cx3, cx4 = st.columns(2)
-            pot_in = cx3.number_input("Potencial", 1, 99, int(jog_dados.get('Potencial', 85)))
-            valor_in = cx4.number_input("Valor (€M)", 0.0, step=0.5, value=float(jog_dados.get('Valor (€M)', 10.0)))
+            ovr_ini_in = cx3.number_input("OVR Inicial (Início Temp.)", 1, 99, int(jog_dados.get('OVR Inicial', ovr_in)))
+            pot_in = cx4.number_input("Potencial", 1, 99, int(jog_dados.get('Potencial', 85)))
+
+            cx5, cx6 = st.columns(2)
+            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(jog_dados.get('Valor (€M)', 10.0)))
+            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(jog_dados.get('Salário (€k/mês)', 50.0)))
 
         with st.expander("📈 Estatísticas da Temporada", expanded=False):
-            # Grid 2x3 adaptada para mobile
             cs1, cs2 = st.columns(2)
             gols_in = cs1.number_input("Gols", 0, value=int(jog_dados.get('Gols', 0)))
             asts_in = cs2.number_input("Assistências", 0, value=int(jog_dados.get('Assistências', 0)))
-            
             cs3, cs4 = st.columns(2)
             chutes_in = cs3.number_input("Chutes Certos", 0, value=int(jog_dados.get('Chutes Certos', 0)))
             passes_in = cs4.number_input("Passes Certos", 0, value=int(jog_dados.get('Passes Certos', 0)))
-            
             cs5, cs6 = st.columns(2)
             desarmes_in = cs5.number_input("Desarmes", 0, value=int(jog_dados.get('Desarmes', 0)))
             cleansheets_in = cs6.number_input("Clean Sheets", 0, value=int(jog_dados.get('Clean Sheets', 0)))
@@ -237,14 +468,10 @@ elif menu == "🔍 Olheiros (Adicionar)":
         with st.expander("⚙️ Atributos Técnicos/Físicos", expanded=False):
             st.markdown("**Principais (Posição)**")
             for a in SUGESTOES_POSICAO[pos_in]:
-                val_padrao = int(jog_dados.get(a, ovr_in))
-                attrs_val[a] = st.slider(a, 0, 99, val_padrao, key=f"p_{a}")
-            
+                attrs_val[a] = st.slider(a, 0, 99, int(jog_dados.get(a, ovr_in)), key=f"p_{a}")
             st.markdown("**Secundários**")
-            comp = [a for a in TODOS_ATRIBUTOS if a not in SUGESTOES_POSICAO[pos_in]]
-            for a in comp:
-                val_padrao = int(jog_dados.get(a, max(1, ovr_in-10)))
-                attrs_val[a] = st.slider(a, 0, 99, val_padrao, key=f"c_{a}")
+            for a in [a for a in TODOS_ATRIBUTOS if a not in SUGESTOES_POSICAO[pos_in]]:
+                attrs_val[a] = st.slider(a, 0, 99, int(jog_dados.get(a, max(1, ovr_in - 10))), key=f"c_{a}")
 
         if st.button("💾 Salvar Atleta", type="primary", use_container_width=True):
             if nome_in:
@@ -252,66 +479,56 @@ elif menu == "🔍 Olheiros (Adicionar)":
                     dados_completos = {a: 50 for a in TODOS_ATRIBUTOS}
                     dados_completos.update(attrs_val)
                     dados_completos.update({
-                        'Nome': nome_in, 'Status': status_in, 'Posição': pos_in, 
-                        'Idade': idade_in, 'OVR': ovr_in, 'Potencial': pot_in, 'Valor (€M)': valor_in,
+                        'Nome': nome_in, 'Status': status_in, 'Posição': pos_in,
+                        'Idade': idade_in, 'OVR': ovr_in, 'OVR Inicial': ovr_ini_in,
+                        'Potencial': pot_in, 'Valor (€M)': valor_in, 'Salário (€k/mês)': salario_in,
                         'Gols': gols_in, 'Assistências': asts_in, 'Chutes Certos': chutes_in,
                         'Passes Certos': passes_in, 'Desarmes': desarmes_in, 'Clean Sheets': cleansheets_in
                     })
-                    
-                    df_novo = df_atual.copy()
+                    df_novo = df_atual.drop(columns=['Evolução'], errors='ignore').copy()
                     if not df_novo.empty:
                         df_novo = df_novo[df_novo['Nome'] != nome_in]
                     df_novo = pd.concat([df_novo, pd.DataFrame([dados_completos])], ignore_index=True)
-                    
-                    if salvar_dados(df_novo):
-                        st.success(f"✅ Salvo!")
+                    if salvar_aba("Jogadores", df_novo):
+                        st.success("✅ Salvo!")
                         st.rerun()
 
     with tab_comparacao:
         if not df_atual.empty and len(df_atual) > 1:
             j1 = st.selectbox("Jogador 1:", df_atual['Nome'].unique(), index=0)
             j2 = st.selectbox("Jogador 2:", df_atual['Nome'].unique(), index=1)
-            
             d1, d2 = df_atual[df_atual['Nome'] == j1].iloc[0], df_atual[df_atual['Nome'] == j2].iloc[0]
             atts_c = SUGESTOES_POSICAO[d1['Posição']]
-            
+
             fig_c = go.Figure()
-            fig_c.add_trace(go.Scatterpolar(r=[d1.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j1, line_color="#1A365D")) 
-            fig_c.add_trace(go.Scatterpolar(r=[d2.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j2, line_color="#2E7D32")) 
-            # Layout responsivo do Radar
-            fig_c.update_layout(template="plotly_white", polar=dict(radialaxis=dict(visible=True, range=[0, 99])), margin=dict(l=20, r=20, t=20, b=20)) 
+            fig_c.add_trace(go.Scatterpolar(r=[d1.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j1, line_color="#1A365D"))
+            fig_c.add_trace(go.Scatterpolar(r=[d2.get(a, 0) for a in atts_c], theta=atts_c, fill='toself', name=j2, line_color="#2E7D32"))
+            fig_c.update_layout(template="plotly_white", polar=dict(radialaxis=dict(visible=True, range=[0, 99])), margin=dict(l=20, r=20, t=20, b=20))
             st.plotly_chart(fig_c, use_container_width=True)
         else:
             st.warning("Adicione pelo menos 2 jogadores.")
 
 # ==========================================
-# PÁGINA 3: ANÁLISE E TREINO
+# PÁGINA 6: TÁTICA E TREINO
 # ==========================================
 elif menu == "🎯 Tática e Treino":
     st.subheader("🎯 Inteligência Tática")
-    
+
     if not df_atual.empty:
         sel = st.selectbox("Selecione o Atleta:", df_atual['Nome'].unique())
         d = df_atual[df_atual['Nome'] == sel].iloc[0]
-        
         tab_t, tab_tr = st.tabs(["🧩 Função Ideal", "📈 Treino"])
-        
+
         with tab_t:
             funcoes_possiveis = FUNCOES_TATICAS.get(d['Posição'], {})
             if funcoes_possiveis:
-                notas_funcoes = {}
-                for funcao, atributos_necessarios in funcoes_possiveis.items():
-                    nota_media = sum([d.get(a, 0) for a in atributos_necessarios]) / len(atributos_necessarios)
-                    notas_funcoes[funcao] = nota_media
+                notas_funcoes = {f: sum([d.get(a, 0) for a in atts]) / len(atts) for f, atts in funcoes_possiveis.items()}
                 funcoes_ordenadas = sorted(notas_funcoes.items(), key=lambda x: x[1], reverse=True)
-                melhor_funcao, melhor_nota = funcoes_ordenadas[0]
-                
-                st.success(f"**Sugestão:** {melhor_funcao} ({melhor_nota:.1f}/99)")
-                
+                st.success(f"**Sugestão:** {funcoes_ordenadas[0][0]} ({funcoes_ordenadas[0][1]:.1f}/99)")
                 with st.expander("Outras funções"):
                     for func, nota in funcoes_ordenadas[1:]:
                         st.write(f"- {func}: {nota:.1f}")
-            
+
             st.markdown("##### Adequação ao Time")
             fits = {e: round(sum([d.get(a, 0) for a in atts]) / len(atts), 1) for e, atts in ESTILOS_TATICOS.items()}
             fit_df = pd.DataFrame(list(fits.items()), columns=['Estilo', 'Fit %'])
@@ -322,42 +539,36 @@ elif menu == "🎯 Tática e Treino":
         with tab_tr:
             estilo = st.selectbox("Estilo de Treino:", list(ESTILOS_TATICOS.keys()))
             alvo_atts = ESTILOS_TATICOS[estilo]
-            
             fig = go.Figure()
             fig.add_trace(go.Scatterpolar(r=[d.get(a, 0) for a in alvo_atts], theta=alvo_atts, fill='toself', name='Atual', line_color="#1A365D"))
-            fig.add_trace(go.Scatterpolar(r=[d['Potencial']] * len(alvo_atts), theta=alvo_atts, line_dash='dash', name='Teto', line_color="#E2E8F0"))
+            fig.add_trace(go.Scatterpolar(r=[d['Potencial']] * len(alvo_atts), theta=alvo_atts, line_dash='dash', name='Teto', line_color="#CBD5E1"))
             fig.update_layout(template="plotly_white", polar=dict(radialaxis=dict(visible=True, range=[0, 99])), margin=dict(l=20, r=20, t=20, b=20))
             st.plotly_chart(fig, use_container_width=True)
-            
             st.markdown("**Gaps para evoluir:**")
             for a in alvo_atts:
-                val = d.get(a, 0)
-                meta = d['Potencial']
+                val, meta = int(d.get(a, 0)), int(d['Potencial'])
                 if val < meta:
-                    st.progress(int(val), text=f"{a}: {val}/{meta}")
+                    st.progress(val, text=f"{a}: {val}/{meta}")
     else:
         st.warning("Banco de dados vazio.")
 
 # ==========================================
-# PÁGINA 4: RELATÓRIOS E RANKING
+# PÁGINA 7: RANKING DA TEMPORADA
 # ==========================================
 elif menu == "📊 Ranking da Temporada":
     st.subheader("📊 Ranking do Elenco")
-    
+
     if not df_atual.empty:
         col_f1, col_f2 = st.columns(2)
         pos_ranking = col_f1.selectbox("Posição:", ["Todos"] + list(SUGESTOES_POSICAO.keys()))
         metrica_ranking = col_f2.selectbox("Métrica:", ["Gols", "Assistências", "Chutes Certos", "Passes Certos", "Desarmes", "Clean Sheets"])
-        
+
         df_rank = df_atual[df_atual['Status'] == 'Meu Elenco'].copy()
         if pos_ranking != "Todos":
             df_rank = df_rank[df_rank['Posição'] == pos_ranking]
-            
+
         if not df_rank.empty:
-            df_rank = df_rank.sort_values(by=metrica_ranking, ascending=False)
-            
-            st.markdown(f"**Top 5 - {metrica_ranking}**")
-            top5 = df_rank.head(5)
+            top5 = df_rank.sort_values(by=metrica_ranking, ascending=False).head(5)
             fig_rank = px.bar(top5, x='Nome', y=metrica_ranking, text=metrica_ranking)
             fig_rank.update_traces(marker_color='#1A365D', textposition='outside')
             fig_rank.update_layout(template="plotly_white", height=300, margin=dict(l=0, r=0, t=20, b=0))
@@ -368,18 +579,17 @@ elif menu == "📊 Ranking da Temporada":
         st.info("Banco de dados vazio.")
 
 # ==========================================
-# PÁGINA 5: BANCO DE DADOS (CONFIG)
+# PÁGINA 8: BANCO DE DADOS (CONFIG)
 # ==========================================
 elif menu == "⚙️ Ajustes (Banco)":
     st.subheader("⚙️ Nuvem (Sheets)")
-    
+
     if not df_atual.empty:
-        st.success("✅ Conectado ao Sheets")
+        st.success("✅ Conectado ao Database_Scout")
         jogador_excluir = st.selectbox("Remover jogador:", df_atual['Nome'].unique())
-        
         if st.button("🗑️ Excluir Definitivamente", type="primary", use_container_width=True):
-            df_novo = df_atual[df_atual['Nome'] != jogador_excluir]
-            if salvar_dados(df_novo):
+            df_novo = df_atual[df_atual['Nome'] != jogador_excluir].drop(columns=['Evolução'], errors='ignore')
+            if salvar_aba("Jogadores", df_novo):
                 st.success("Removido!")
                 st.rerun()
     else:
