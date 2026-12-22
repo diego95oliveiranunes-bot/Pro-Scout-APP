@@ -102,14 +102,33 @@ def salvar_aba(aba_nome, df_novo):
         return False
     return False
 
-# --- CARREGAMENTO DOS DADOS ---
-COLS_JOGADORES_NOVAS = [
-    'Gols', 'Assistências', 'Chutes Certos', 'Passes Certos',
-    'Desarmes', 'Clean Sheets', 'OVR Inicial', 'Salário (€k/mês)'
+# --- ESTATÍSTICAS MANTIDAS ---
+COLS_ESTATISTICAS_BASE = [
+    'Gols', 'Assistências', 'Jogos', 'Jogos sem sofrer gols',
+    'Cartões Amarelos', 'Cartões Vermelhos'
 ]
+METRICAS_RANKING = COLS_ESTATISTICAS_BASE + ['Participações em Gols']
+
+COLS_JOGADORES_NOVAS = COLS_ESTATISTICAS_BASE + [
+    'Participações em Gols', 'OVR Inicial', 'Salário (€k/mês)'
+]
+COLS_ANTIGAS_REMOVIDAS = ['Chutes Certos', 'Passes Certos', 'Desarmes', 'Clean Sheets']
+
+def calcular_participacoes(df):
+    if df.empty:
+        return df
+    for col in COLS_ESTATISTICAS_BASE:
+        if col not in df.columns:
+            df[col] = 0
+        df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0).astype(int)
+    df['Participações em Gols'] = df['Gols'] + df['Assistências']
+    return df
+
+# --- CARREGAMENTO DOS DADOS ---
 df_atual = carregar_aba("Jogadores", COLS_JOGADORES_NOVAS)
 if not df_atual.empty:
-    # Garante OVR Inicial preenchido para quem já estava no banco
+    df_atual = df_atual.drop(columns=COLS_ANTIGAS_REMOVIDAS, errors='ignore')
+    df_atual = calcular_participacoes(df_atual)
     df_atual['OVR'] = pd.to_numeric(df_atual['OVR'], errors='coerce').fillna(70)
     df_atual['OVR Inicial'] = pd.to_numeric(df_atual['OVR Inicial'], errors='coerce')
     df_atual['OVR Inicial'] = df_atual['OVR Inicial'].where(df_atual['OVR Inicial'] > 0, df_atual['OVR'])
@@ -199,7 +218,6 @@ if menu == "🏠 Dashboard & Elenco":
             c3.metric("Idade Média", f"{df_elenco['Idade'].mean():.1f} anos")
             c4.metric("Valor do Plantel", f"€ {df_elenco['Valor (€M)'].sum():.1f}M")
 
-            # Mini resumo de folha salarial e evolução
             folha_mensal = df_elenco['Salário (€k/mês)'].sum()
             maior_evolucao = df_elenco.sort_values(by='Evolução', ascending=False).iloc[0]
             c5, c6 = st.columns(2)
@@ -207,7 +225,6 @@ if menu == "🏠 Dashboard & Elenco":
             c6.metric("Destaque Evolução", f"{maior_evolucao['Nome']}", f"+{int(maior_evolucao['Evolução'])} OVR")
 
             st.markdown("---")
-            # Gráfico dinâmico: OVR Médio por Setor/Posição
             st.markdown("##### 📊 Força por Posição (OVR Médio)")
             ovr_pos = df_elenco.groupby('Posição', as_index=False)['OVR'].mean().sort_values('OVR', ascending=True)
             fig_pos = px.bar(ovr_pos, x='OVR', y='Posição', orientation='h', text_auto='.1f',
@@ -216,13 +233,12 @@ if menu == "🏠 Dashboard & Elenco":
                                   coloraxis_showscale=False, xaxis_range=[50, 99])
             st.plotly_chart(fig_pos, use_container_width=True)
 
-            # Resumo rápido das Metas
             if not df_metas.empty:
                 concluidas = len(df_metas[df_metas['Status'] == 'Concluída'])
                 st.progress(int((concluidas / len(df_metas)) * 100), text=f"Metas concluídas: {concluidas}/{len(df_metas)}")
 
             st.markdown("##### 📋 Elenco Principal")
-            colunas_mobile = ['Nome', 'Posição', 'Idade', 'OVR', 'Evolução', 'Potencial']
+            colunas_mobile = ['Nome', 'Posição', 'Jogos', 'OVR', 'Evolução', 'Participações em Gols']
             st.dataframe(
                 df_elenco[colunas_mobile].sort_values(by='OVR', ascending=False),
                 use_container_width=True, hide_index=True
@@ -329,7 +345,6 @@ elif menu == "💰 Teto & Finanças":
         f2.metric("Total Gasto", f"€ {gasto_total:.1f}M")
         st.metric("Saldo Disponível no Teto", f"€ {saldo:.1f}M", delta=f"{'Dentro' if saldo >= 0 else 'ESTOURADO'} do limite")
 
-        # Gráfico Gauge (Velocímetro) para uso do teto no mobile
         if teto_total > 0:
             pct_uso = (gasto_total / teto_total) * 100
             fig_gauge = go.Figure(go.Indicator(
@@ -457,12 +472,17 @@ elif menu == "🔍 Olheiros (Cadastro)":
             cs1, cs2 = st.columns(2)
             gols_in = cs1.number_input("Gols", 0, value=int(jog_dados.get('Gols', 0)))
             asts_in = cs2.number_input("Assistências", 0, value=int(jog_dados.get('Assistências', 0)))
+
             cs3, cs4 = st.columns(2)
-            chutes_in = cs3.number_input("Chutes Certos", 0, value=int(jog_dados.get('Chutes Certos', 0)))
-            passes_in = cs4.number_input("Passes Certos", 0, value=int(jog_dados.get('Passes Certos', 0)))
+            jogos_in = cs3.number_input("Jogos", 0, value=int(jog_dados.get('Jogos', 0)))
+            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(jog_dados.get('Jogos sem sofrer gols', 0)))
+
             cs5, cs6 = st.columns(2)
-            desarmes_in = cs5.number_input("Desarmes", 0, value=int(jog_dados.get('Desarmes', 0)))
-            cleansheets_in = cs6.number_input("Clean Sheets", 0, value=int(jog_dados.get('Clean Sheets', 0)))
+            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(jog_dados.get('Cartões Amarelos', 0)))
+            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(jog_dados.get('Cartões Vermelhos', 0)))
+
+            participacoes_calc = int(gols_in) + int(asts_in)
+            st.metric("Participações em Gols (Auto)", participacoes_calc)
 
         attrs_val = {}
         with st.expander("⚙️ Atributos Técnicos/Físicos", expanded=False):
@@ -482,13 +502,16 @@ elif menu == "🔍 Olheiros (Cadastro)":
                         'Nome': nome_in, 'Status': status_in, 'Posição': pos_in,
                         'Idade': idade_in, 'OVR': ovr_in, 'OVR Inicial': ovr_ini_in,
                         'Potencial': pot_in, 'Valor (€M)': valor_in, 'Salário (€k/mês)': salario_in,
-                        'Gols': gols_in, 'Assistências': asts_in, 'Chutes Certos': chutes_in,
-                        'Passes Certos': passes_in, 'Desarmes': desarmes_in, 'Clean Sheets': cleansheets_in
+                        'Gols': gols_in, 'Assistências': asts_in, 'Jogos': jogos_in,
+                        'Jogos sem sofrer gols': sem_gols_in,
+                        'Cartões Amarelos': amarelos_in, 'Cartões Vermelhos': vermelhos_in,
+                        'Participações em Gols': int(gols_in) + int(asts_in)
                     })
-                    df_novo = df_atual.drop(columns=['Evolução'], errors='ignore').copy()
+                    df_novo = df_atual.drop(columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore').copy()
                     if not df_novo.empty:
                         df_novo = df_novo[df_novo['Nome'] != nome_in]
                     df_novo = pd.concat([df_novo, pd.DataFrame([dados_completos])], ignore_index=True)
+                    df_novo = calcular_participacoes(df_novo)
                     if salvar_aba("Jogadores", df_novo):
                         st.success("✅ Salvo!")
                         st.rerun()
@@ -561,7 +584,7 @@ elif menu == "📊 Ranking da Temporada":
     if not df_atual.empty:
         col_f1, col_f2 = st.columns(2)
         pos_ranking = col_f1.selectbox("Posição:", ["Todos"] + list(SUGESTOES_POSICAO.keys()))
-        metrica_ranking = col_f2.selectbox("Métrica:", ["Gols", "Assistências", "Chutes Certos", "Passes Certos", "Desarmes", "Clean Sheets"])
+        metrica_ranking = col_f2.selectbox("Métrica:", METRICAS_RANKING)
 
         df_rank = df_atual[df_atual['Status'] == 'Meu Elenco'].copy()
         if pos_ranking != "Todos":
@@ -588,7 +611,9 @@ elif menu == "⚙️ Ajustes (Banco)":
         st.success("✅ Conectado ao Database_Scout")
         jogador_excluir = st.selectbox("Remover jogador:", df_atual['Nome'].unique())
         if st.button("🗑️ Excluir Definitivamente", type="primary", use_container_width=True):
-            df_novo = df_atual[df_atual['Nome'] != jogador_excluir].drop(columns=['Evolução'], errors='ignore')
+            df_novo = df_atual[df_atual['Nome'] != jogador_excluir].drop(
+                columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore'
+            )
             if salvar_aba("Jogadores", df_novo):
                 st.success("Removido!")
                 st.rerun()
