@@ -5,6 +5,9 @@ import plotly.express as px
 import gspread
 from google.oauth2.service_account import Credentials
 from gspread_dataframe import set_with_dataframe, get_as_dataframe
+from google import genai
+from google.genai import types
+from PIL import Image
 import json
 
 # 1. LAYOUT ANALÍTICO MOBILE-FIRST (ESTILO ENGENHARIA / BI)
@@ -204,6 +207,49 @@ def salvar_aba(aba_nome, df_novo):
     except Exception:
         return False
     return False
+
+# --- EXTRAÇÃO DE DADOS POR FOTO (API GEMINI) ---
+def extrair_dados_jogador_imagem(img: Image.Image, lista_posicoes: list, lista_atributos: list):
+    if "GEMINI_API_KEY" not in st.secrets:
+        return None, "Chave GEMINI_API_KEY não encontrada em st.secrets."
+    try:
+        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+        prompt = f"""
+        Você é um extrator preciso de dados de jogadores de futebol a partir de prints ou fotos de telas de jogo (ex.: EA FC / FIFA).
+        Analise a imagem e retorne APENAS um objeto JSON válido com as chaves abaixo que conseguir identificar com segurança.
+        Não invente valores: se um campo não estiver visível na imagem, omita-o ou use null.
+
+        Chaves permitidas:
+        - "Nome": string
+        - "Posição": string (deve ser exatamente uma destas: {lista_posicoes})
+        - "Idade": inteiro
+        - "OVR": inteiro (overall atual)
+        - "Potencial": inteiro
+        - "Valor (€M)": número float (em milhões de euros)
+        - "Salário (€k/mês)": número float (em milhares de euros por mês)
+        - "Gols": inteiro
+        - "Assistências": inteiro
+        - "Jogos": inteiro
+        - "Jogos sem sofrer gols": inteiro
+        - "Cartões Amarelos": inteiro
+        - "Cartões Vermelhos": inteiro
+        - "Atributos": objeto JSON onde as chaves são somente nomes desta lista: {lista_atributos} e os valores são inteiros de 0 a 99.
+        """
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[prompt, img],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.0
+            )
+        )
+        texto = (response.text or "").strip()
+        if not texto:
+            return None, "A API retornou uma resposta vazia."
+        dados = json.loads(texto)
+        return dados, None
+    except Exception as e:
+        return None, f"Erro ao ler imagem com Gemini: {e}"
 
 # --- ESTATÍSTICAS MANTIDAS ---
 COLS_ESTATISTICAS_BASE = [
@@ -418,7 +464,6 @@ def aplicar_escalacao_salva(df_elenco, escalacao_base, df_salva, esquema_sel):
 def desenhar_campo_tatico(escalacao):
     fig = go.Figure()
 
-    # Gramado e linhas SEMPRE atrás dos marcadores
     fig.add_shape(
         type="rect", x0=0, y0=0, x1=100, y1=100,
         fillcolor="#1E6B43", line=dict(color="#FFFFFF", width=2),
@@ -968,7 +1013,7 @@ elif menu == "📈 Evolução do Plantel":
         st.info("Banco de dados vazio.")
 
 # ==========================================
-# PÁGINA 5: CENTRAL DE OLHEIROS
+# PÁGINA 5: CENTRAL DE OLHEIROS (COM LEITURA POR FOTO / GEMINI)
 # ==========================================
 elif menu == "🔍 Olheiros (Cadastro)":
     st.subheader("Gestão de Atletas")
@@ -976,46 +1021,130 @@ elif menu == "🔍 Olheiros (Cadastro)":
     tab_registro, tab_comparacao = st.tabs(["Registrar / Editar", "Comparar"])
 
     with tab_registro:
-        nome_in = st.text_input("Nome do Atleta (Enter para buscar)").strip()
+        # --- LEITURA AUTOMÁTICA POR FOTO / PRINT ---
+        with st.expander("📷 Preencher automaticamente por foto (Gemini)", expanded=False):
+            origem_img = st.radio(
+                "Origem da imagem:",
+                ["Enviar print/foto", "Usar câmera"],
+                horizontal=True,
+                key="origem_img_scout"
+            )
+            arquivo_img = None
+            if origem_img == "Enviar print/foto":
+                arquivo_img = st.file_uploader(
+                    "Selecione uma imagem (PNG/JPG)",
+                    type=["png", "jpg", "jpeg"],
+                    key="upload_img_scout"
+                )
+            else:
+                arquivo_img = st.camera_input("Tire uma foto da tela do jogador", key="cam_img_scout")
+
+            if arquivo_img is not None:
+                img_pil = Image.open(arquivo_img)
+                st.image(img_pil, caption="Imagem carregada para leitura", use_container_width=True)
+                if st.button("✨ Extrair Dados da Foto", type="primary", use_container_width=True):
+                    with st.spinner("Lendo atributos e estatísticas com Gemini..."):
+                        dados_ia, erro_ia = extrair_dados_jogador_imagem(
+                            img_pil,
+                            list(SUGESTOES_POSICAO.keys()),
+                            TODOS_ATRIBUTOS
+                        )
+                    if erro_ia:
+                        st.error(erro_ia)
+                    elif dados_ia:
+                        st.session_state["ia_dados_jogador"] = dados_ia
+                        # Pré-preenche os widgets do formulário
+                        if dados_ia.get("Nome"):
+                            st.session_state["olh_nome"] = str(dados_ia["Nome"]).strip()
+                        if dados_ia.get("Posição") in SUGESTOES_POSICAO:
+                            st.session_state["olh_pos"] = dados_ia["Posição"]
+                        mapa_ints = {
+                            "Idade": ("olh_idade", 15, 45),
+                            "OVR": ("olh_ovr", 1, 99),
+                            "Potencial": ("olh_pot", 1, 99),
+                            "Gols": ("olh_gols", 0, 999),
+                            "Assistências": ("olh_asts", 0, 999),
+                            "Jogos": ("olh_jogos", 0, 999),
+                            "Jogos sem sofrer gols": ("olh_sem_gols", 0, 999),
+                            "Cartões Amarelos": ("olh_amarelos", 0, 999),
+                            "Cartões Vermelhos": ("olh_vermelhos", 0, 999),
+                        }
+                        for campo, (chave_ss, vmin, vmax) in mapa_ints.items():
+                            if dados_ia.get(campo) is not None:
+                                try:
+                                    st.session_state[chave_ss] = max(vmin, min(vmax, int(dados_ia[campo])))
+                                except (ValueError, TypeError):
+                                    pass
+                        if dados_ia.get("OVR") is not None:
+                            try:
+                                ovr_lido = max(1, min(99, int(dados_ia["OVR"])))
+                                st.session_state["olh_ovr_ini"] = ovr_lido
+                            except (ValueError, TypeError):
+                                pass
+                        if dados_ia.get("Valor (€M)") is not None:
+                            try:
+                                st.session_state["olh_valor"] = max(0.0, float(dados_ia["Valor (€M)"]))
+                            except (ValueError, TypeError):
+                                pass
+                        if dados_ia.get("Salário (€k/mês)") is not None:
+                            try:
+                                st.session_state["olh_salario"] = max(0.0, float(dados_ia["Salário (€k/mês)"]))
+                            except (ValueError, TypeError):
+                                pass
+                        atributos_ia = dados_ia.get("Atributos") or {}
+                        if isinstance(atributos_ia, dict):
+                            for att_nome, att_val in atributos_ia.items():
+                                if att_nome in TODOS_ATRIBUTOS and att_val is not None:
+                                    try:
+                                        v = max(0, min(99, int(att_val)))
+                                        st.session_state[f"p_{att_nome}"] = v
+                                        st.session_state[f"c_{att_nome}"] = v
+                                    except (ValueError, TypeError):
+                                        pass
+                        st.success("Campos preenchidos! Revise os números abaixo antes de salvar.")
+                        st.rerun()
+
+        nome_in = st.text_input("Nome do Atleta (Enter para buscar)", key="olh_nome").strip()
 
         jog_dados = {}
         if nome_in and not df_atual.empty:
             busca = df_atual[df_atual['Nome'].str.lower() == nome_in.lower()]
             if not busca.empty:
                 jog_dados = busca.iloc[0].to_dict()
-                st.success("Dados carregados.")
+                st.success("Dados carregados do banco.")
 
         def get_index(lista, valor): return lista.index(valor) if valor in lista else 0
 
         cx_stat, cx_pos = st.columns(2)
         status_in = cx_stat.selectbox("Status", ["Meu Elenco", "Alvo"], index=get_index(["Meu Elenco", "Alvo"], jog_dados.get('Status', 'Meu Elenco')))
-        pos_in = cx_pos.selectbox("Posição", list(SUGESTOES_POSICAO.keys()), index=get_index(list(SUGESTOES_POSICAO.keys()), jog_dados.get('Posição', 'Centroavante')))
+        pos_default = st.session_state.get("olh_pos", jog_dados.get('Posição', 'Centroavante'))
+        pos_in = cx_pos.selectbox("Posição", list(SUGESTOES_POSICAO.keys()), index=get_index(list(SUGESTOES_POSICAO.keys()), pos_default), key="olh_pos")
 
         with st.expander("Perfil, Evolução e Salário", expanded=True):
             cx1, cx2 = st.columns(2)
-            idade_in = cx1.number_input("Idade", 15, 45, int(jog_dados.get('Idade', 22)))
-            ovr_in = cx2.number_input("OVR Atual", 1, 99, int(jog_dados.get('OVR', 75)))
+            idade_in = cx1.number_input("Idade", 15, 45, int(st.session_state.get("olh_idade", jog_dados.get('Idade', 22))), key="olh_idade")
+            ovr_in = cx2.number_input("OVR Atual", 1, 99, int(st.session_state.get("olh_ovr", jog_dados.get('OVR', 75))), key="olh_ovr")
 
             cx3, cx4 = st.columns(2)
-            ovr_ini_in = cx3.number_input("OVR Inicial (Início Temp.)", 1, 99, int(jog_dados.get('OVR Inicial', ovr_in)))
-            pot_in = cx4.number_input("Potencial", 1, 99, int(jog_dados.get('Potencial', 85)))
+            ovr_ini_in = cx3.number_input("OVR Inicial (Início Temp.)", 1, 99, int(st.session_state.get("olh_ovr_ini", jog_dados.get('OVR Inicial', ovr_in))), key="olh_ovr_ini")
+            pot_in = cx4.number_input("Potencial", 1, 99, int(st.session_state.get("olh_pot", jog_dados.get('Potencial', 85))), key="olh_pot")
 
             cx5, cx6 = st.columns(2)
-            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(jog_dados.get('Valor (€M)', 10.0)))
-            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(jog_dados.get('Salário (€k/mês)', 50.0)))
+            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(st.session_state.get("olh_valor", jog_dados.get('Valor (€M)', 10.0))), key="olh_valor")
+            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(st.session_state.get("olh_salario", jog_dados.get('Salário (€k/mês)', 50.0))), key="olh_salario")
 
         with st.expander("Estatísticas da Temporada", expanded=False):
             cs1, cs2 = st.columns(2)
-            gols_in = cs1.number_input("Gols", 0, value=int(jog_dados.get('Gols', 0)))
-            asts_in = cs2.number_input("Assistências", 0, value=int(jog_dados.get('Assistências', 0)))
+            gols_in = cs1.number_input("Gols", 0, value=int(st.session_state.get("olh_gols", jog_dados.get('Gols', 0))), key="olh_gols")
+            asts_in = cs2.number_input("Assistências", 0, value=int(st.session_state.get("olh_asts", jog_dados.get('Assistências', 0))), key="olh_asts")
 
             cs3, cs4 = st.columns(2)
-            jogos_in = cs3.number_input("Jogos", 0, value=int(jog_dados.get('Jogos', 0)))
-            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(jog_dados.get('Jogos sem sofrer gols', 0)))
+            jogos_in = cs3.number_input("Jogos", 0, value=int(st.session_state.get("olh_jogos", jog_dados.get('Jogos', 0))), key="olh_jogos")
+            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(st.session_state.get("olh_sem_gols", jog_dados.get('Jogos sem sofrer gols', 0))), key="olh_sem_gols")
 
             cs5, cs6 = st.columns(2)
-            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(jog_dados.get('Cartões Amarelos', 0)))
-            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(jog_dados.get('Cartões Vermelhos', 0)))
+            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(st.session_state.get("olh_amarelos", jog_dados.get('Cartões Amarelos', 0))), key="olh_amarelos")
+            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(st.session_state.get("olh_vermelhos", jog_dados.get('Cartões Vermelhos', 0))), key="olh_vermelhos")
 
             participacoes_calc = int(gols_in) + int(asts_in)
             st.metric("Participações em Gols (Auto)", participacoes_calc)
@@ -1027,7 +1156,7 @@ elif menu == "🔍 Olheiros (Cadastro)":
             for i in range(0, len(principais), 2):
                 cols_p = st.columns(2)
                 for j, a in enumerate(principais[i:i+2]):
-                    val_p = int(pd.to_numeric(jog_dados.get(a, ovr_in), errors='coerce') or ovr_in)
+                    val_p = int(pd.to_numeric(st.session_state.get(f"p_{a}", jog_dados.get(a, ovr_in)), errors='coerce') or ovr_in)
                     attrs_val[a] = cols_p[j].number_input(a, 0, 99, max(0, min(99, val_p)), key=f"p_{a}")
 
             st.markdown("**Secundários**")
@@ -1036,7 +1165,7 @@ elif menu == "🔍 Olheiros (Cadastro)":
                 cols_s = st.columns(2)
                 for j, a in enumerate(secundarios[i:i+2]):
                     padrao_s = max(1, int(ovr_in) - 10)
-                    val_s = int(pd.to_numeric(jog_dados.get(a, padrao_s), errors='coerce') or padrao_s)
+                    val_s = int(pd.to_numeric(st.session_state.get(f"c_{a}", jog_dados.get(a, padrao_s)), errors='coerce') or padrao_s)
                     attrs_val[a] = cols_s[j].number_input(a, 0, 99, max(0, min(99, val_s)), key=f"c_{a}")
 
         if st.button("Salvar Atleta", type="primary", use_container_width=True):
