@@ -4,3 +4,5 @@ plotly
 gspread
 gspread-dataframe
 google-auth
+google-genai
+pillow
