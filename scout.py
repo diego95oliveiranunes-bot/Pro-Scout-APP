@@ -236,7 +236,7 @@ def extrair_dados_jogador_imagem(img: Image.Image, lista_posicoes: list, lista_a
         - "Atributos": objeto JSON onde as chaves são somente nomes desta lista: {lista_atributos} e os valores são inteiros de 0 a 99.
         """
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash",
             contents=[prompt, img],
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
