@@ -298,14 +298,14 @@ df_escalacao_salva = carregar_aba("Escalacao", COLS_ESCALACAO)
 
 # --- CONFIGURAÇÕES TÁTICAS ---
 SUGESTOES_POSICAO = {
-    "Goleiro": ["Reflexo", "Elasticidade", "Saída de Gol", "Posicionamento", "Jogo com os Pés", "Comunicação"],
+    "Goleiro": ["Reflexo", "Elasticidade", "Chute GL", "Posicionamento", "Manejo", "Velocidade"],
     "Zagueiro": ["Posicionamento", "Força", "Impulsão", "Cabeceio", "Divididas", "Desarme"],
-    "Lateral Direito": ["Velocidade", "Cruzamento", "Resistência", "Desarme", "Drible", "Passe Curto"],
-    "Lateral Esquerdo": ["Velocidade", "Cruzamento", "Resistência", "Desarme", "Drible", "Passe Curto"],
+    "Lateral Direito": ["Velocidade", "Cruzamento", "Fôlego", "Desarme", "Drible", "Passe Curto"],
+    "Lateral Esquerdo": ["Velocidade", "Cruzamento", "Fôlego", "Desarme", "Drible", "Passe Curto"],
     "Volante": ["Desarme", "Interceptação", "Resistência", "Passe Curto", "Força", "Posicionamento"],
-    "Meia Central": ["Visão", "Passe", "Controle de Bola", "Resistência", "Interceptação", "Agilidade"],
-    "Meia Direito": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Resistência"],
-    "Meia Esquerdo": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Resistência"],
+    "Meia Central": ["Visão", "Passe", "Controle de Bola", "Folego", "Interceptação", "Agilidade"],
+    "Meia Direito": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Fôlego"],
+    "Meia Esquerdo": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Fôlego"],
     "Meia Atacante": ["Visão", "Passe", "Drible", "Agilidade", "Finalização", "Controle de Bola"],
     "Ponta Direito": ["Velocidade", "Drible", "Agilidade", "Cruzamento", "Finalização", "Controle de Bola"],
     "Ponta Esquerdo": ["Velocidade", "Drible", "Agilidade", "Cruzamento", "Finalização", "Controle de Bola"],
@@ -319,19 +319,19 @@ TODOS_ATRIBUTOS = list(set(
 ESTILOS_TATICOS = {
     "Gegenpressing": ["Resistência", "Agilidade", "Divididas", "Velocidade", "Interceptação"],
     "Tiki-Taka": ["Passe", "Visão", "Controle de Bola", "Passe Curto", "Posicionamento"],
-    "Goleiro Líbero": ["Jogo com os Pés", "Passe Curto", "Visão", "Posicionamento", "Saída de Gol"],
+    "Goleiro Líbero": ["Jogo com os Pés", "Passe Curto", "Visão", "Posicionamento", "Chute GL"],
     "Jogo de Pontas": ["Velocidade", "Cruzamento", "Drible", "Agilidade", "Finalização"],
     "Jogo Direto": ["Força", "Impulsão", "Cabeceio", "Passe", "Finalização"],
     "Contra-Ataque": ["Velocidade", "Agilidade", "Finalização", "Drible", "Visão"]
 }
 
 FUNCOES_TATICAS = {
-    "Goleiro": {"Goleiro Tradicional": ["Reflexo", "Elasticidade", "Posicionamento", "Comunicação"], "Goleiro Líbero": ["Jogo com os Pés", "Saída de Gol", "Visão", "Passe Curto"]},
+    "Goleiro": {"Goleiro Tradicional": ["Reflexo", "Elasticidade", "Posicionamento", "Velocidade"], "Goleiro Líbero": ["Manejo", "Chute GL", "Visão", "Passe Curto"]},
     "Zagueiro": {"Zagueiro Raiz": ["Força", "Divididas", "Desarme", "Cabeceio"], "Zagueiro Construtor": ["Passe Curto", "Visão", "Controle de Bola", "Posicionamento"]},
     "Lateral Direito": {"Ala Ofensivo": ["Velocidade", "Cruzamento", "Drible", "Resistência", "Agilidade"], "Lateral Defensivo": ["Desarme", "Posicionamento", "Força", "Interceptação"]},
     "Lateral Esquerdo": {"Ala Ofensivo": ["Velocidade", "Cruzamento", "Drible", "Resistência", "Agilidade"], "Lateral Defensivo": ["Desarme", "Posicionamento", "Força", "Interceptação"]},
-    "Volante": {"Cão de Guarda": ["Desarme", "Interceptação", "Força", "Posicionamento"], "Segundo Volante": ["Resistência", "Passe Curto", "Divididas", "Visão"], "Armador Recuado": ["Visão", "Passe", "Controle de Bola", "Posicionamento"]},
-    "Meia Central": {"Box-to-Box": ["Resistência", "Velocidade", "Divididas", "Finalização"], "Armador Central": ["Visão", "Passe", "Controle de Bola", "Drible", "Passe Curto"], "Meia Recuperador": ["Desarme", "Interceptação", "Resistência", "Posicionamento"]},
+    "Volante": {"Cão de Guarda": ["Desarme", "Interceptação", "Força", "Posicionamento"], "Segundo Volante": ["Fôlego", "Passe Curto", "Divididas", "Visão"], "Armador Recuado": ["Visão", "Passe", "Controle de Bola", "Posicionamento"]},
+    "Meia Central": {"Box-to-Box": ["Resistência", "Velocidade", "Divididas", "Finalização"], "Armador Central": ["Visão", "Passe", "Controle de Bola", "Drible", "Passe Curto"], "Meia Recuperador": ["Desarme", "Interceptação", "Fôlego", "Posicionamento"]},
     "Meia Direito": {"Meia Aberto": ["Velocidade", "Cruzamento", "Resistência", "Passe", "Controle de Bola"], "Armador Aberto": ["Visão", "Passe", "Drible", "Controle de Bola", "Agilidade"]},
     "Meia Esquerdo": {"Meia Aberto": ["Velocidade", "Cruzamento", "Resistência", "Passe", "Controle de Bola"], "Armador Aberto": ["Visão", "Passe", "Drible", "Controle de Bola", "Agilidade"]},
     "Meia Atacante": {"Camisa 10": ["Visão", "Passe", "Drible", "Controle de Bola", "Agilidade"], "Trequartista": ["Visão", "Passe", "Drible", "Finalização", "Posicionamento"], "Atacante Sombra": ["Finalização", "Posicionamento", "Velocidade", "Agilidade"]},
