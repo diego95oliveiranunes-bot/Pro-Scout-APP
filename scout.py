@@ -1039,22 +1039,38 @@ elif menu == "📈 Evolução do Plantel":
 elif menu == "🔍 Olheiros (Cadastro)":
     st.subheader("Gestão de Atletas")
 
+    def _int_seguro(valor, padrao: int, minimo: int = 0, maximo: int = 999) -> int:
+        if valor is None:
+            return max(minimo, min(maximo, int(padrao)))
+        if isinstance(valor, str):
+            limpo = "".join(ch for ch in valor if ch.isdigit() or ch == "-")
+            num = pd.to_numeric(limpo, errors='coerce') if limpo else float("nan")
+        else:
+            num = pd.to_numeric(valor, errors='coerce')
+        if pd.isna(num):
+            return max(minimo, min(maximo, int(padrao)))
+        return max(minimo, min(maximo, int(round(float(num)))))
+
     def sincronizar_form_atleta(dados: dict, ovr_fallback: int = 75):
-        status_val = str(dados.get("Status", "Meu Elenco")).strip()
+        status_val = str(dados.get("Status", "Meu Elenco") or "Meu Elenco").strip()
         st.session_state["olh_status"] = status_val if status_val in ["Meu Elenco", "Alvo"] else "Meu Elenco"
 
-        pos_val = str(dados.get("Posição", "Centroavante")).strip()
+        pos_val = str(dados.get("Posição", "Centroavante") or "Centroavante").strip()
         st.session_state["olh_pos"] = pos_val if pos_val in SUGESTOES_POSICAO else "Centroavante"
 
-        ovr_val = int(pd.to_numeric(dados.get("OVR", ovr_fallback), errors='coerce') or ovr_fallback)
-        ovr_ini_val = int(pd.to_numeric(dados.get("OVR Inicial", ovr_val), errors='coerce') or ovr_val)
+        ovr_val = _int_seguro(dados.get("OVR"), ovr_fallback, 1, 99)
+        ovr_ini_val = _int_seguro(dados.get("OVR Inicial"), ovr_val, 1, 99)
 
-        st.session_state["olh_idade"] = max(15, min(45, int(pd.to_numeric(dados.get("Idade", 22), errors='coerce') or 22)))
-        st.session_state["olh_ovr"] = max(1, min(99, ovr_val))
-        st.session_state["olh_ovr_ini"] = max(1, min(99, ovr_ini_val))
-        st.session_state["olh_pot"] = max(1, min(99, int(pd.to_numeric(dados.get("Potencial", 85), errors='coerce') or 85)))
-        st.session_state["olh_valor"] = max(0.0, float(pd.to_numeric(dados.get("Valor (€M)", 10.0), errors='coerce') or 10.0))
-        st.session_state["olh_salario"] = max(0.0, float(pd.to_numeric(dados.get("Salário (€k/mês)", 50.0), errors='coerce') or 50.0))
+        st.session_state["olh_idade"] = _int_seguro(dados.get("Idade"), 22, 15, 45)
+        st.session_state["olh_ovr"] = ovr_val
+        st.session_state["olh_ovr_ini"] = ovr_ini_val
+        st.session_state["olh_pot"] = _int_seguro(dados.get("Potencial"), 85, 1, 99)
+
+        val_num = pd.to_numeric(dados.get("Valor (€M)"), errors='coerce')
+        st.session_state["olh_valor"] = 10.0 if pd.isna(val_num) else max(0.0, float(val_num))
+
+        sal_num = pd.to_numeric(dados.get("Salário (€k/mês)"), errors='coerce')
+        st.session_state["olh_salario"] = 50.0 if pd.isna(sal_num) else max(0.0, float(sal_num))
 
         mapa_stats = {
             "Gols": "olh_gols",
@@ -1065,14 +1081,12 @@ elif menu == "🔍 Olheiros (Cadastro)":
             "Cartões Vermelhos": "olh_vermelhos",
         }
         for col_df, key_ss in mapa_stats.items():
-            st.session_state[key_ss] = max(0, int(pd.to_numeric(dados.get(col_df, 0), errors='coerce') or 0))
+            st.session_state[key_ss] = _int_seguro(dados.get(col_df), 0, 0, 999)
 
         padrao_sec = max(1, ovr_val - 10)
         for att in TODOS_ATRIBUTOS:
-            val_att = int(pd.to_numeric(dados.get(att, padrao_sec), errors='coerce') or padrao_sec)
-            val_att = max(0, min(99, val_att))
-            st.session_state[f"p_{att}"] = val_att
-            st.session_state[f"c_{att}"] = val_att
+            st.session_state[f"p_{att}"] = _int_seguro(dados.get(att), padrao_sec, 0, 99)
+            st.session_state[f"c_{att}"] = _int_seguro(dados.get(att), padrao_sec, 0, 99)
 
     tab_registro, tab_comparacao = st.tabs(["Registrar / Editar", "Comparar"])
 
@@ -1197,29 +1211,31 @@ elif menu == "🔍 Olheiros (Cadastro)":
 
         with st.expander("Perfil, Evolução e Salário", expanded=True):
             cx1, cx2 = st.columns(2)
-            idade_in = cx1.number_input("Idade", 15, 45, value=int(st.session_state.get("olh_idade", 22)), key="olh_idade")
-            ovr_in = cx2.number_input("OVR Atual", 1, 99, value=int(st.session_state.get("olh_ovr", 75)), key="olh_ovr")
+            idade_in = cx1.number_input("Idade", 15, 45, value=_int_seguro(st.session_state.get("olh_idade"), 22, 15, 45), key="olh_idade")
+            ovr_in = cx2.number_input("OVR Atual", 1, 99, value=_int_seguro(st.session_state.get("olh_ovr"), 75, 1, 99), key="olh_ovr")
 
             cx3, cx4 = st.columns(2)
-            ovr_ini_in = cx3.number_input("OVR Inicial (Início Temp.)", 1, 99, value=int(st.session_state.get("olh_ovr_ini", ovr_in)), key="olh_ovr_ini")
-            pot_in = cx4.number_input("Potencial", 1, 99, value=int(st.session_state.get("olh_pot", 85)), key="olh_pot")
+            ovr_ini_in = cx3.number_input("OVR Inicial (Início Temp.)", 1, 99, value=_int_seguro(st.session_state.get("olh_ovr_ini"), ovr_in, 1, 99), key="olh_ovr_ini")
+            pot_in = cx4.number_input("Potencial", 1, 99, value=_int_seguro(st.session_state.get("olh_pot"), 85, 1, 99), key="olh_pot")
 
             cx5, cx6 = st.columns(2)
-            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(st.session_state.get("olh_valor", 10.0)), key="olh_valor")
-            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(st.session_state.get("olh_salario", 50.0)), key="olh_salario")
+            val_ss = pd.to_numeric(st.session_state.get("olh_valor"), errors='coerce')
+            sal_ss = pd.to_numeric(st.session_state.get("olh_salario"), errors='coerce')
+            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=10.0 if pd.isna(val_ss) else max(0.0, float(val_ss)), key="olh_valor")
+            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=50.0 if pd.isna(sal_ss) else max(0.0, float(sal_ss)), key="olh_salario")
 
         with st.expander("Estatísticas da Temporada", expanded=False):
             cs1, cs2 = st.columns(2)
-            gols_in = cs1.number_input("Gols", 0, value=int(st.session_state.get("olh_gols", 0)), key="olh_gols")
-            asts_in = cs2.number_input("Assistências", 0, value=int(st.session_state.get("olh_asts", 0)), key="olh_asts")
+            gols_in = cs1.number_input("Gols", 0, value=_int_seguro(st.session_state.get("olh_gols"), 0, 0, 999), key="olh_gols")
+            asts_in = cs2.number_input("Assistências", 0, value=_int_seguro(st.session_state.get("olh_asts"), 0, 0, 999), key="olh_asts")
 
             cs3, cs4 = st.columns(2)
-            jogos_in = cs3.number_input("Jogos", 0, value=int(st.session_state.get("olh_jogos", 0)), key="olh_jogos")
-            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(st.session_state.get("olh_sem_gols", 0)), key="olh_sem_gols")
+            jogos_in = cs3.number_input("Jogos", 0, value=_int_seguro(st.session_state.get("olh_jogos"), 0, 0, 999), key="olh_jogos")
+            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=_int_seguro(st.session_state.get("olh_sem_gols"), 0, 0, 999), key="olh_sem_gols")
 
             cs5, cs6 = st.columns(2)
-            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(st.session_state.get("olh_amarelos", 0)), key="olh_amarelos")
-            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(st.session_state.get("olh_vermelhos", 0)), key="olh_vermelhos")
+            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=_int_seguro(st.session_state.get("olh_amarelos"), 0, 0, 999), key="olh_amarelos")
+            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=_int_seguro(st.session_state.get("olh_vermelhos"), 0, 0, 999), key="olh_vermelhos")
 
             participacoes_calc = int(gols_in) + int(asts_in)
             st.metric("Participações em Gols (Auto)", participacoes_calc)
@@ -1231,8 +1247,8 @@ elif menu == "🔍 Olheiros (Cadastro)":
             for i in range(0, len(principais), 2):
                 cols_p = st.columns(2)
                 for j, a in enumerate(principais[i:i+2]):
-                    val_p = int(pd.to_numeric(st.session_state.get(f"p_{a}", ovr_in), errors='coerce') or ovr_in)
-                    attrs_val[a] = cols_p[j].number_input(a, 0, 99, value=max(0, min(99, val_p)), key=f"p_{a}")
+                    val_p = _int_seguro(st.session_state.get(f"p_{a}"), ovr_in, 0, 99)
+                    attrs_val[a] = cols_p[j].number_input(a, 0, 99, value=val_p, key=f"p_{a}")
 
             st.markdown("**Secundários**")
             secundarios = [a for a in TODOS_ATRIBUTOS if a not in principais]
@@ -1240,8 +1256,8 @@ elif menu == "🔍 Olheiros (Cadastro)":
                 cols_s = st.columns(2)
                 for j, a in enumerate(secundarios[i:i+2]):
                     padrao_s = max(1, int(ovr_in) - 10)
-                    val_s = int(pd.to_numeric(st.session_state.get(f"c_{a}", padrao_s), errors='coerce') or padrao_s)
-                    attrs_val[a] = cols_s[j].number_input(a, 0, 99, value=max(0, min(99, val_s)), key=f"c_{a}")
+                    val_s = _int_seguro(st.session_state.get(f"c_{a}"), padrao_s, 0, 99)
+                    attrs_val[a] = cols_s[j].number_input(a, 0, 99, value=val_s, key=f"c_{a}")
 
         if st.button("Salvar Atleta", type="primary", use_container_width=True):
             if nome_in:
