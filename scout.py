@@ -159,7 +159,15 @@ st.markdown("""
 @st.cache_resource
 def get_gspread_client():
     try:
-        creds_dict = json.loads(st.secrets["google_credentials"])
+        raw_creds = st.secrets["google_credentials"]
+        creds_dict = json.loads(raw_creds) if isinstance(raw_creds, str) else dict(raw_creds)
+        if "private_key" in creds_dict and isinstance(creds_dict["private_key"], str):
+            creds_dict["private_key"] = (
+                creds_dict["private_key"]
+                .replace("\r\n", "\n")
+                .replace("\\n", "\n")
+                .strip()
+            )
         scopes = [
             "https://www.googleapis.com/auth/spreadsheets",
             "https://www.googleapis.com/auth/drive"
@@ -208,48 +216,61 @@ def salvar_aba(aba_nome, df_novo):
         return False
     return False
 
-# --- EXTRAÇÃO DE DADOS POR FOTO (API GEMINI) ---
+# --- EXTRAÇÃO DE DADOS POR FOTO (API GEMINI COM FALLBACK) ---
 def extrair_dados_jogador_imagem(img: Image.Image, lista_posicoes: list, lista_atributos: list):
     if "GEMINI_API_KEY" not in st.secrets:
         return None, "Chave GEMINI_API_KEY não encontrada em st.secrets."
-    try:
-        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-        prompt = f"""
-        Você é um extrator preciso de dados de jogadores de futebol a partir de prints ou fotos de telas de jogo (ex.: EA FC / FIFA).
-        Analise a imagem e retorne APENAS um objeto JSON válido com as chaves abaixo que conseguir identificar com segurança.
-        Não invente valores: se um campo não estiver visível na imagem, omita-o ou use null.
 
-        Chaves permitidas:
-        - "Nome": string
-        - "Posição": string (deve ser exatamente uma destas: {lista_posicoes})
-        - "Idade": inteiro
-        - "OVR": inteiro (overall atual)
-        - "Potencial": inteiro
-        - "Valor (€M)": número float (em milhões de euros)
-        - "Salário (€k/mês)": número float (em milhares de euros por mês)
-        - "Gols": inteiro
-        - "Assistências": inteiro
-        - "Jogos": inteiro
-        - "Jogos sem sofrer gols": inteiro
-        - "Cartões Amarelos": inteiro
-        - "Cartões Vermelhos": inteiro
-        - "Atributos": objeto JSON onde as chaves são somente nomes desta lista: {lista_atributos} e os valores são inteiros de 0 a 99.
-        """
-        response = client.models.generate_content(
-            model="gemini-3.5-flash",
-            contents=[prompt, img],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.0
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    prompt = f"""
+    Você é um extrator preciso de dados de jogadores de futebol a partir de prints ou fotos de telas de jogo (ex.: EA FC / FIFA).
+    Analise a imagem e retorne APENAS um objeto JSON válido com as chaves abaixo que conseguir identificar com segurança.
+    Não invente valores: se um campo não estiver visível na imagem, omita-o ou use null.
+
+    Chaves permitidas:
+    - "Nome": string
+    - "Posição": string (deve ser exatamente uma destas: {lista_posicoes})
+    - "Idade": inteiro
+    - "OVR": inteiro (overall atual)
+    - "Potencial": inteiro
+    - "Valor (€M)": número float (em milhões de euros)
+    - "Salário (€k/mês)": número float (em milhares de euros por mês)
+    - "Gols": inteiro
+    - "Assistências": inteiro
+    - "Jogos": inteiro
+    - "Jogos sem sofrer gols": inteiro
+    - "Cartões Amarelos": inteiro
+    - "Cartões Vermelhos": inteiro
+    - "Atributos": objeto JSON onde as chaves são somente nomes desta lista: {lista_atributos} e os valores são inteiros de 0 a 99.
+    """
+
+    modelos_fallback = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+    ]
+
+    ultimo_erro = None
+    for modelo in modelos_fallback:
+        try:
+            response = client.models.generate_content(
+                model=modelo,
+                contents=[prompt, img],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=0.0
+                )
             )
-        )
-        texto = (response.text or "").strip()
-        if not texto:
-            return None, "A API retornou uma resposta vazia."
-        dados = json.loads(texto)
-        return dados, None
-    except Exception as e:
-        return None, f"Erro ao ler imagem com Gemini: {e}"
+            texto = (response.text or "").strip()
+            if texto:
+                return json.loads(texto), None
+        except Exception as e:
+            ultimo_erro = e
+            msg = str(e)
+            if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "404" in msg or "NOT_FOUND" in msg:
+                continue
+            return None, f"Erro ao ler imagem com Gemini ({modelo}): {e}"
+
+    return None, f"Cota diária atingida nos modelos configurados. Último erro: {ultimo_erro}"
 
 # --- ESTATÍSTICAS MANTIDAS ---
 COLS_ESTATISTICAS_BASE = [
@@ -298,14 +319,14 @@ df_escalacao_salva = carregar_aba("Escalacao", COLS_ESCALACAO)
 
 # --- CONFIGURAÇÕES TÁTICAS ---
 SUGESTOES_POSICAO = {
-    "Goleiro": ["Reflexo", "Elasticidade", "Chute GL", "Posicionamento", "Manejo", "Velocidade"],
+    "Goleiro": ["Reflexo", "Elasticidade", "Saída de Gol", "Posicionamento", "Jogo com os Pés", "Comunicação"],
     "Zagueiro": ["Posicionamento", "Força", "Impulsão", "Cabeceio", "Divididas", "Desarme"],
-    "Lateral Direito": ["Velocidade", "Cruzamento", "Fôlego", "Desarme", "Drible", "Passe Curto"],
-    "Lateral Esquerdo": ["Velocidade", "Cruzamento", "Fôlego", "Desarme", "Drible", "Passe Curto"],
+    "Lateral Direito": ["Velocidade", "Cruzamento", "Resistência", "Desarme", "Drible", "Passe Curto"],
+    "Lateral Esquerdo": ["Velocidade", "Cruzamento", "Resistência", "Desarme", "Drible", "Passe Curto"],
     "Volante": ["Desarme", "Interceptação", "Resistência", "Passe Curto", "Força", "Posicionamento"],
-    "Meia Central": ["Visão", "Passe", "Controle de Bola", "Folego", "Interceptação", "Agilidade"],
-    "Meia Direito": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Fôlego"],
-    "Meia Esquerdo": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Fôlego"],
+    "Meia Central": ["Visão", "Passe", "Controle de Bola", "Resistência", "Interceptação", "Agilidade"],
+    "Meia Direito": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Resistência"],
+    "Meia Esquerdo": ["Velocidade", "Cruzamento", "Passe", "Visão", "Controle de Bola", "Resistência"],
     "Meia Atacante": ["Visão", "Passe", "Drible", "Agilidade", "Finalização", "Controle de Bola"],
     "Ponta Direito": ["Velocidade", "Drible", "Agilidade", "Cruzamento", "Finalização", "Controle de Bola"],
     "Ponta Esquerdo": ["Velocidade", "Drible", "Agilidade", "Cruzamento", "Finalização", "Controle de Bola"],
@@ -319,19 +340,19 @@ TODOS_ATRIBUTOS = list(set(
 ESTILOS_TATICOS = {
     "Gegenpressing": ["Resistência", "Agilidade", "Divididas", "Velocidade", "Interceptação"],
     "Tiki-Taka": ["Passe", "Visão", "Controle de Bola", "Passe Curto", "Posicionamento"],
-    "Goleiro Líbero": ["Jogo com os Pés", "Passe Curto", "Visão", "Posicionamento", "Chute GL"],
+    "Goleiro Líbero": ["Jogo com os Pés", "Passe Curto", "Visão", "Posicionamento", "Saída de Gol"],
     "Jogo de Pontas": ["Velocidade", "Cruzamento", "Drible", "Agilidade", "Finalização"],
     "Jogo Direto": ["Força", "Impulsão", "Cabeceio", "Passe", "Finalização"],
     "Contra-Ataque": ["Velocidade", "Agilidade", "Finalização", "Drible", "Visão"]
 }
 
 FUNCOES_TATICAS = {
-    "Goleiro": {"Goleiro Tradicional": ["Reflexo", "Elasticidade", "Posicionamento", "Velocidade"], "Goleiro Líbero": ["Manejo", "Chute GL", "Visão", "Passe Curto"]},
+    "Goleiro": {"Goleiro Tradicional": ["Reflexo", "Elasticidade", "Posicionamento", "Comunicação"], "Goleiro Líbero": ["Jogo com os Pés", "Saída de Gol", "Visão", "Passe Curto"]},
     "Zagueiro": {"Zagueiro Raiz": ["Força", "Divididas", "Desarme", "Cabeceio"], "Zagueiro Construtor": ["Passe Curto", "Visão", "Controle de Bola", "Posicionamento"]},
     "Lateral Direito": {"Ala Ofensivo": ["Velocidade", "Cruzamento", "Drible", "Resistência", "Agilidade"], "Lateral Defensivo": ["Desarme", "Posicionamento", "Força", "Interceptação"]},
     "Lateral Esquerdo": {"Ala Ofensivo": ["Velocidade", "Cruzamento", "Drible", "Resistência", "Agilidade"], "Lateral Defensivo": ["Desarme", "Posicionamento", "Força", "Interceptação"]},
-    "Volante": {"Cão de Guarda": ["Desarme", "Interceptação", "Força", "Posicionamento"], "Segundo Volante": ["Fôlego", "Passe Curto", "Divididas", "Visão"], "Armador Recuado": ["Visão", "Passe", "Controle de Bola", "Posicionamento"]},
-    "Meia Central": {"Box-to-Box": ["Resistência", "Velocidade", "Divididas", "Finalização"], "Armador Central": ["Visão", "Passe", "Controle de Bola", "Drible", "Passe Curto"], "Meia Recuperador": ["Desarme", "Interceptação", "Fôlego", "Posicionamento"]},
+    "Volante": {"Cão de Guarda": ["Desarme", "Interceptação", "Força", "Posicionamento"], "Segundo Volante": ["Resistência", "Passe Curto", "Divididas", "Visão"], "Armador Recuado": ["Visão", "Passe", "Controle de Bola", "Posicionamento"]},
+    "Meia Central": {"Box-to-Box": ["Resistência", "Velocidade", "Divididas", "Finalização"], "Armador Central": ["Visão", "Passe", "Controle de Bola", "Drible", "Passe Curto"], "Meia Recuperador": ["Desarme", "Interceptação", "Resistência", "Posicionamento"]},
     "Meia Direito": {"Meia Aberto": ["Velocidade", "Cruzamento", "Resistência", "Passe", "Controle de Bola"], "Armador Aberto": ["Visão", "Passe", "Drible", "Controle de Bola", "Agilidade"]},
     "Meia Esquerdo": {"Meia Aberto": ["Velocidade", "Cruzamento", "Resistência", "Passe", "Controle de Bola"], "Armador Aberto": ["Visão", "Passe", "Drible", "Controle de Bola", "Agilidade"]},
     "Meia Atacante": {"Camisa 10": ["Visão", "Passe", "Drible", "Controle de Bola", "Agilidade"], "Trequartista": ["Visão", "Passe", "Drible", "Finalização", "Posicionamento"], "Atacante Sombra": ["Finalização", "Posicionamento", "Velocidade", "Agilidade"]},
@@ -340,7 +361,7 @@ FUNCOES_TATICAS = {
     "Centroavante": {"Falso 9": ["Passe Curto", "Visão", "Controle de Bola", "Drible"], "Homem Alvo": ["Força", "Impulsão", "Cabeceio", "Posicionamento"], "Atacante Avançado": ["Velocidade", "Agilidade", "Finalização", "Posicionamento"], "Centroavante Fixo": ["Finalização", "Cabeceio", "Força", "Posicionamento"]}
 }
 
-# --- ESQUEMAS DO CAMPO TÁTICO (Coordenadas normalizadas 0..100 no gramado vertical) ---
+# --- ESQUEMAS DO CAMPO TÁTICO ---
 ESQUEMAS_TATICOS = {
     "4-3-3 Ofensivo": [
         {"slot": "GOL", "pos_alvo": ["Goleiro"], "setor": "Defesa", "x": 50, "y": 8},
@@ -1013,15 +1034,49 @@ elif menu == "📈 Evolução do Plantel":
         st.info("Banco de dados vazio.")
 
 # ==========================================
-# PÁGINA 5: CENTRAL DE OLHEIROS (COM LEITURA POR FOTO / GEMINI)
+# PÁGINA 5: CENTRAL DE OLHEIROS (SELETOR + BUSCA + FOTO/GEMINI)
 # ==========================================
 elif menu == "🔍 Olheiros (Cadastro)":
     st.subheader("Gestão de Atletas")
 
+    def sincronizar_form_atleta(dados: dict, ovr_fallback: int = 75):
+        status_val = str(dados.get("Status", "Meu Elenco")).strip()
+        st.session_state["olh_status"] = status_val if status_val in ["Meu Elenco", "Alvo"] else "Meu Elenco"
+
+        pos_val = str(dados.get("Posição", "Centroavante")).strip()
+        st.session_state["olh_pos"] = pos_val if pos_val in SUGESTOES_POSICAO else "Centroavante"
+
+        ovr_val = int(pd.to_numeric(dados.get("OVR", ovr_fallback), errors='coerce') or ovr_fallback)
+        ovr_ini_val = int(pd.to_numeric(dados.get("OVR Inicial", ovr_val), errors='coerce') or ovr_val)
+
+        st.session_state["olh_idade"] = max(15, min(45, int(pd.to_numeric(dados.get("Idade", 22), errors='coerce') or 22)))
+        st.session_state["olh_ovr"] = max(1, min(99, ovr_val))
+        st.session_state["olh_ovr_ini"] = max(1, min(99, ovr_ini_val))
+        st.session_state["olh_pot"] = max(1, min(99, int(pd.to_numeric(dados.get("Potencial", 85), errors='coerce') or 85)))
+        st.session_state["olh_valor"] = max(0.0, float(pd.to_numeric(dados.get("Valor (€M)", 10.0), errors='coerce') or 10.0))
+        st.session_state["olh_salario"] = max(0.0, float(pd.to_numeric(dados.get("Salário (€k/mês)", 50.0), errors='coerce') or 50.0))
+
+        mapa_stats = {
+            "Gols": "olh_gols",
+            "Assistências": "olh_asts",
+            "Jogos": "olh_jogos",
+            "Jogos sem sofrer gols": "olh_sem_gols",
+            "Cartões Amarelos": "olh_amarelos",
+            "Cartões Vermelhos": "olh_vermelhos",
+        }
+        for col_df, key_ss in mapa_stats.items():
+            st.session_state[key_ss] = max(0, int(pd.to_numeric(dados.get(col_df, 0), errors='coerce') or 0))
+
+        padrao_sec = max(1, ovr_val - 10)
+        for att in TODOS_ATRIBUTOS:
+            val_att = int(pd.to_numeric(dados.get(att, padrao_sec), errors='coerce') or padrao_sec)
+            val_att = max(0, min(99, val_att))
+            st.session_state[f"p_{att}"] = val_att
+            st.session_state[f"c_{att}"] = val_att
+
     tab_registro, tab_comparacao = st.tabs(["Registrar / Editar", "Comparar"])
 
     with tab_registro:
-        # --- LEITURA AUTOMÁTICA POR FOTO / PRINT ---
         with st.expander("📷 Preencher automaticamente por foto (Gemini)", expanded=False):
             origem_img = st.radio(
                 "Origem da imagem:",
@@ -1053,98 +1108,118 @@ elif menu == "🔍 Olheiros (Cadastro)":
                         st.error(erro_ia)
                     elif dados_ia:
                         st.session_state["ia_dados_jogador"] = dados_ia
-                        # Pré-preenche os widgets do formulário
-                        if dados_ia.get("Nome"):
-                            st.session_state["olh_nome"] = str(dados_ia["Nome"]).strip()
-                        if dados_ia.get("Posição") in SUGESTOES_POSICAO:
-                            st.session_state["olh_pos"] = dados_ia["Posição"]
-                        mapa_ints = {
-                            "Idade": ("olh_idade", 15, 45),
-                            "OVR": ("olh_ovr", 1, 99),
-                            "Potencial": ("olh_pot", 1, 99),
-                            "Gols": ("olh_gols", 0, 999),
-                            "Assistências": ("olh_asts", 0, 999),
-                            "Jogos": ("olh_jogos", 0, 999),
-                            "Jogos sem sofrer gols": ("olh_sem_gols", 0, 999),
-                            "Cartões Amarelos": ("olh_amarelos", 0, 999),
-                            "Cartões Vermelhos": ("olh_vermelhos", 0, 999),
-                        }
-                        for campo, (chave_ss, vmin, vmax) in mapa_ints.items():
-                            if dados_ia.get(campo) is not None:
-                                try:
-                                    st.session_state[chave_ss] = max(vmin, min(vmax, int(dados_ia[campo])))
-                                except (ValueError, TypeError):
-                                    pass
-                        if dados_ia.get("OVR") is not None:
-                            try:
-                                ovr_lido = max(1, min(99, int(dados_ia["OVR"])))
-                                st.session_state["olh_ovr_ini"] = ovr_lido
-                            except (ValueError, TypeError):
-                                pass
-                        if dados_ia.get("Valor (€M)") is not None:
-                            try:
-                                st.session_state["olh_valor"] = max(0.0, float(dados_ia["Valor (€M)"]))
-                            except (ValueError, TypeError):
-                                pass
-                        if dados_ia.get("Salário (€k/mês)") is not None:
-                            try:
-                                st.session_state["olh_salario"] = max(0.0, float(dados_ia["Salário (€k/mês)"]))
-                            except (ValueError, TypeError):
-                                pass
+                        dados_merge = dict(dados_ia)
                         atributos_ia = dados_ia.get("Atributos") or {}
                         if isinstance(atributos_ia, dict):
-                            for att_nome, att_val in atributos_ia.items():
-                                if att_nome in TODOS_ATRIBUTOS and att_val is not None:
-                                    try:
-                                        v = max(0, min(99, int(att_val)))
-                                        st.session_state[f"p_{att_nome}"] = v
-                                        st.session_state[f"c_{att_nome}"] = v
-                                    except (ValueError, TypeError):
-                                        pass
+                            dados_merge.update(atributos_ia)
+                        sincronizar_form_atleta(dados_merge)
+                        if dados_ia.get("Nome"):
+                            nome_ia = str(dados_ia["Nome"]).strip()
+                            st.session_state["olh_nome"] = nome_ia
+                            st.session_state["olh_loaded_key"] = nome_ia.lower()
+                            if not df_atual.empty and nome_ia in df_atual['Nome'].tolist():
+                                st.session_state["olh_sel_atleta"] = nome_ia
+                            else:
+                                st.session_state["olh_sel_atleta"] = ""
                         st.success("Campos preenchidos! Revise os números abaixo antes de salvar.")
                         st.rerun()
 
-        nome_in = st.text_input("Nome do Atleta (Enter para buscar)", key="olh_nome").strip()
+        # --- SELETOR RÁPIDO DE ATLETAS EXISTENTES ---
+        nomes_existentes = []
+        if not df_atual.empty and 'Nome' in df_atual.columns:
+            nomes_existentes = sorted(
+                [n for n in df_atual['Nome'].dropna().astype(str).str.strip().unique() if n],
+                key=str.lower
+            )
+
+        opcoes_atletas = [""] + nomes_existentes
+        if "olh_sel_atleta" not in st.session_state or st.session_state["olh_sel_atleta"] not in opcoes_atletas:
+            st.session_state["olh_sel_atleta"] = ""
+
+        def _on_select_atleta():
+            escolhido = st.session_state.get("olh_sel_atleta", "").strip()
+            if not escolhido:
+                st.session_state["olh_nome"] = ""
+                st.session_state["olh_loaded_key"] = ""
+                sincronizar_form_atleta({})
+                return
+
+            st.session_state["olh_nome"] = escolhido
+            chave = escolhido.lower()
+            st.session_state["olh_loaded_key"] = chave
+            if not df_atual.empty:
+                busca = df_atual[df_atual['Nome'].str.lower() == chave]
+                if not busca.empty:
+                    sincronizar_form_atleta(busca.iloc[0].to_dict())
+
+        st.selectbox(
+            "Selecionar atleta cadastrado (rápido):",
+            options=opcoes_atletas,
+            format_func=lambda x: "— Novo / digitar manualmente —" if x == "" else x,
+            key="olh_sel_atleta",
+            on_change=_on_select_atleta
+        )
+
+        c_busca, c_limpar = st.columns([4, 1])
+        nome_in = c_busca.text_input("Nome do Atleta (Enter para buscar)", key="olh_nome").strip()
+        if c_limpar.button("Limpar", use_container_width=True):
+            st.session_state["olh_sel_atleta"] = ""
+            st.session_state["olh_nome"] = ""
+            st.session_state["olh_loaded_key"] = ""
+            sincronizar_form_atleta({})
+            st.rerun()
 
         jog_dados = {}
+        chave_busca = nome_in.lower()
         if nome_in and not df_atual.empty:
-            busca = df_atual[df_atual['Nome'].str.lower() == nome_in.lower()]
+            busca = df_atual[df_atual['Nome'].str.lower() == chave_busca]
             if not busca.empty:
                 jog_dados = busca.iloc[0].to_dict()
+                if st.session_state.get("olh_loaded_key") != chave_busca:
+                    st.session_state["olh_loaded_key"] = chave_busca
+                    nome_banco = str(jog_dados.get("Nome", nome_in)).strip()
+                    if nome_banco in nomes_existentes:
+                        st.session_state["olh_sel_atleta"] = nome_banco
+                    sincronizar_form_atleta(jog_dados)
+                    st.rerun()
                 st.success("Dados carregados do banco.")
+        elif not nome_in:
+            st.session_state["olh_loaded_key"] = ""
 
-        def get_index(lista, valor): return lista.index(valor) if valor in lista else 0
+        if "olh_status" not in st.session_state:
+            st.session_state["olh_status"] = "Meu Elenco"
+        if "olh_pos" not in st.session_state:
+            st.session_state["olh_pos"] = "Centroavante"
 
         cx_stat, cx_pos = st.columns(2)
-        status_in = cx_stat.selectbox("Status", ["Meu Elenco", "Alvo"], index=get_index(["Meu Elenco", "Alvo"], jog_dados.get('Status', 'Meu Elenco')))
-        pos_default = st.session_state.get("olh_pos", jog_dados.get('Posição', 'Centroavante'))
-        pos_in = cx_pos.selectbox("Posição", list(SUGESTOES_POSICAO.keys()), index=get_index(list(SUGESTOES_POSICAO.keys()), pos_default), key="olh_pos")
+        status_in = cx_stat.selectbox("Status", ["Meu Elenco", "Alvo"], key="olh_status")
+        pos_in = cx_pos.selectbox("Posição", list(SUGESTOES_POSICAO.keys()), key="olh_pos")
 
         with st.expander("Perfil, Evolução e Salário", expanded=True):
             cx1, cx2 = st.columns(2)
-            idade_in = cx1.number_input("Idade", 15, 45, int(st.session_state.get("olh_idade", jog_dados.get('Idade', 22))), key="olh_idade")
-            ovr_in = cx2.number_input("OVR Atual", 1, 99, int(st.session_state.get("olh_ovr", jog_dados.get('OVR', 75))), key="olh_ovr")
+            idade_in = cx1.number_input("Idade", 15, 45, value=int(st.session_state.get("olh_idade", 22)), key="olh_idade")
+            ovr_in = cx2.number_input("OVR Atual", 1, 99, value=int(st.session_state.get("olh_ovr", 75)), key="olh_ovr")
 
             cx3, cx4 = st.columns(2)
-            ovr_ini_in = cx3.number_input("OVR Inicial (Início Temp.)", 1, 99, int(st.session_state.get("olh_ovr_ini", jog_dados.get('OVR Inicial', ovr_in))), key="olh_ovr_ini")
-            pot_in = cx4.number_input("Potencial", 1, 99, int(st.session_state.get("olh_pot", jog_dados.get('Potencial', 85))), key="olh_pot")
+            ovr_ini_in = cx3.number_input("OVR Inicial (Início Temp.)", 1, 99, value=int(st.session_state.get("olh_ovr_ini", ovr_in)), key="olh_ovr_ini")
+            pot_in = cx4.number_input("Potencial", 1, 99, value=int(st.session_state.get("olh_pot", 85)), key="olh_pot")
 
             cx5, cx6 = st.columns(2)
-            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(st.session_state.get("olh_valor", jog_dados.get('Valor (€M)', 10.0))), key="olh_valor")
-            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(st.session_state.get("olh_salario", jog_dados.get('Salário (€k/mês)', 50.0))), key="olh_salario")
+            valor_in = cx5.number_input("Valor (€M)", 0.0, step=0.5, value=float(st.session_state.get("olh_valor", 10.0)), key="olh_valor")
+            salario_in = cx6.number_input("Salário (€k/mês)", 0.0, step=5.0, value=float(st.session_state.get("olh_salario", 50.0)), key="olh_salario")
 
         with st.expander("Estatísticas da Temporada", expanded=False):
             cs1, cs2 = st.columns(2)
-            gols_in = cs1.number_input("Gols", 0, value=int(st.session_state.get("olh_gols", jog_dados.get('Gols', 0))), key="olh_gols")
-            asts_in = cs2.number_input("Assistências", 0, value=int(st.session_state.get("olh_asts", jog_dados.get('Assistências', 0))), key="olh_asts")
+            gols_in = cs1.number_input("Gols", 0, value=int(st.session_state.get("olh_gols", 0)), key="olh_gols")
+            asts_in = cs2.number_input("Assistências", 0, value=int(st.session_state.get("olh_asts", 0)), key="olh_asts")
 
             cs3, cs4 = st.columns(2)
-            jogos_in = cs3.number_input("Jogos", 0, value=int(st.session_state.get("olh_jogos", jog_dados.get('Jogos', 0))), key="olh_jogos")
-            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(st.session_state.get("olh_sem_gols", jog_dados.get('Jogos sem sofrer gols', 0))), key="olh_sem_gols")
+            jogos_in = cs3.number_input("Jogos", 0, value=int(st.session_state.get("olh_jogos", 0)), key="olh_jogos")
+            sem_gols_in = cs4.number_input("Jogos sem sofrer gols", 0, value=int(st.session_state.get("olh_sem_gols", 0)), key="olh_sem_gols")
 
             cs5, cs6 = st.columns(2)
-            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(st.session_state.get("olh_amarelos", jog_dados.get('Cartões Amarelos', 0))), key="olh_amarelos")
-            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(st.session_state.get("olh_vermelhos", jog_dados.get('Cartões Vermelhos', 0))), key="olh_vermelhos")
+            amarelos_in = cs5.number_input("Cartões Amarelos", 0, value=int(st.session_state.get("olh_amarelos", 0)), key="olh_amarelos")
+            vermelhos_in = cs6.number_input("Cartões Vermelhos", 0, value=int(st.session_state.get("olh_vermelhos", 0)), key="olh_vermelhos")
 
             participacoes_calc = int(gols_in) + int(asts_in)
             st.metric("Participações em Gols (Auto)", participacoes_calc)
@@ -1156,8 +1231,8 @@ elif menu == "🔍 Olheiros (Cadastro)":
             for i in range(0, len(principais), 2):
                 cols_p = st.columns(2)
                 for j, a in enumerate(principais[i:i+2]):
-                    val_p = int(pd.to_numeric(st.session_state.get(f"p_{a}", jog_dados.get(a, ovr_in)), errors='coerce') or ovr_in)
-                    attrs_val[a] = cols_p[j].number_input(a, 0, 99, max(0, min(99, val_p)), key=f"p_{a}")
+                    val_p = int(pd.to_numeric(st.session_state.get(f"p_{a}", ovr_in), errors='coerce') or ovr_in)
+                    attrs_val[a] = cols_p[j].number_input(a, 0, 99, value=max(0, min(99, val_p)), key=f"p_{a}")
 
             st.markdown("**Secundários**")
             secundarios = [a for a in TODOS_ATRIBUTOS if a not in principais]
@@ -1165,8 +1240,8 @@ elif menu == "🔍 Olheiros (Cadastro)":
                 cols_s = st.columns(2)
                 for j, a in enumerate(secundarios[i:i+2]):
                     padrao_s = max(1, int(ovr_in) - 10)
-                    val_s = int(pd.to_numeric(st.session_state.get(f"c_{a}", jog_dados.get(a, padrao_s)), errors='coerce') or padrao_s)
-                    attrs_val[a] = cols_s[j].number_input(a, 0, 99, max(0, min(99, val_s)), key=f"c_{a}")
+                    val_s = int(pd.to_numeric(st.session_state.get(f"c_{a}", padrao_s), errors='coerce') or padrao_s)
+                    attrs_val[a] = cols_s[j].number_input(a, 0, 99, value=max(0, min(99, val_s)), key=f"c_{a}")
 
         if st.button("Salvar Atleta", type="primary", use_container_width=True):
             if nome_in:
@@ -1184,10 +1259,12 @@ elif menu == "🔍 Olheiros (Cadastro)":
                     })
                     df_novo = df_atual.drop(columns=['Evolução'] + COLS_ANTIGAS_REMOVIDAS, errors='ignore').copy()
                     if not df_novo.empty:
-                        df_novo = df_novo[df_novo['Nome'] != nome_in]
+                        df_novo = df_novo[df_novo['Nome'].str.lower() != nome_in.lower()]
                     df_novo = pd.concat([df_novo, pd.DataFrame([dados_completos])], ignore_index=True)
                     df_novo = calcular_participacoes(df_novo)
                     if salvar_aba("Jogadores", df_novo):
+                        st.session_state["olh_loaded_key"] = nome_in.lower()
+                        st.session_state["olh_sel_atleta"] = nome_in
                         st.success("Salvo com sucesso.")
                         st.rerun()
 
