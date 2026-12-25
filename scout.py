@@ -9,6 +9,7 @@ from google import genai
 from google.genai import types
 from PIL import Image
 import json
+import time
 
 # 1. LAYOUT ANALÍTICO MOBILE-FIRST (ESTILO ENGENHARIA / BI)
 st.set_page_config(page_title="ProScout Analytics", layout="centered", page_icon="📐")
@@ -216,7 +217,7 @@ def salvar_aba(aba_nome, df_novo):
         return False
     return False
 
-# --- EXTRAÇÃO DE DADOS POR FOTO (API GEMINI COM FALLBACK) ---
+# --- EXTRAÇÃO DE DADOS POR FOTO (API GEMINI COM RETRY E FALLBACK) ---
 def extrair_dados_jogador_imagem(img: Image.Image, lista_posicoes: list, lista_atributos: list):
     if "GEMINI_API_KEY" not in st.secrets:
         return None, "Chave GEMINI_API_KEY não encontrada em st.secrets."
@@ -251,26 +252,35 @@ def extrair_dados_jogador_imagem(img: Image.Image, lista_posicoes: list, lista_a
 
     ultimo_erro = None
     for modelo in modelos_fallback:
-        try:
-            response = client.models.generate_content(
-                model=modelo,
-                contents=[prompt, img],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.0
+        for tentativa in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=modelo,
+                    contents=[prompt, img],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0.0
+                    )
                 )
-            )
-            texto = (response.text or "").strip()
-            if texto:
-                return json.loads(texto), None
-        except Exception as e:
-            ultimo_erro = e
-            msg = str(e)
-            if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "404" in msg or "NOT_FOUND" in msg:
-                continue
-            return None, f"Erro ao ler imagem com Gemini ({modelo}): {e}"
+                texto = (response.text or "").strip()
+                if texto:
+                    return json.loads(texto), None
+            except Exception as e:
+                ultimo_erro = e
+                msg = str(e)
+                transitorio = any(
+                    cod in msg for cod in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "500", "INTERNAL")
+                )
+                if "404" in msg or "NOT_FOUND" in msg:
+                    break
+                if transitorio:
+                    if tentativa == 0:
+                        time.sleep(1.5)
+                        continue
+                    break
+                return None, f"Erro ao ler imagem com Gemini ({modelo}): {e}"
 
-    return None, f"Cota diária atingida nos modelos configurados. Último erro: {ultimo_erro}"
+    return None, f"Modelos temporariamente indisponíveis (503/cota). Último erro: {ultimo_erro}"
 
 # --- ESTATÍSTICAS MANTIDAS ---
 COLS_ESTATISTICAS_BASE = [
@@ -1091,6 +1101,24 @@ elif menu == "🔍 Olheiros (Cadastro)":
     tab_registro, tab_comparacao = st.tabs(["Registrar / Editar", "Comparar"])
 
     with tab_registro:
+        # Aplica atualizações pendentes de widgets ANTES de instanciá-los
+        if "olh_pending_nome" in st.session_state:
+            st.session_state["olh_nome"] = st.session_state.pop("olh_pending_nome")
+
+        nomes_existentes = []
+        if not df_atual.empty and 'Nome' in df_atual.columns:
+            nomes_existentes = sorted(
+                [n for n in df_atual['Nome'].dropna().astype(str).str.strip().unique() if n],
+                key=str.lower
+            )
+
+        opcoes_atletas = [""] + nomes_existentes
+        if "olh_pending_sel_atleta" in st.session_state:
+            pend_sel = st.session_state.pop("olh_pending_sel_atleta")
+            st.session_state["olh_sel_atleta"] = pend_sel if pend_sel in opcoes_atletas else ""
+        elif "olh_sel_atleta" not in st.session_state or st.session_state["olh_sel_atleta"] not in opcoes_atletas:
+            st.session_state["olh_sel_atleta"] = ""
+
         with st.expander("📷 Preencher automaticamente por foto (Gemini)", expanded=False):
             origem_img = st.radio(
                 "Origem da imagem:",
@@ -1129,36 +1157,25 @@ elif menu == "🔍 Olheiros (Cadastro)":
                         sincronizar_form_atleta(dados_merge)
                         if dados_ia.get("Nome"):
                             nome_ia = str(dados_ia["Nome"]).strip()
-                            st.session_state["olh_nome"] = nome_ia
+                            st.session_state["olh_pending_nome"] = nome_ia
                             st.session_state["olh_loaded_key"] = nome_ia.lower()
-                            if not df_atual.empty and nome_ia in df_atual['Nome'].tolist():
-                                st.session_state["olh_sel_atleta"] = nome_ia
+                            if nome_ia in nomes_existentes:
+                                st.session_state["olh_pending_sel_atleta"] = nome_ia
                             else:
-                                st.session_state["olh_sel_atleta"] = ""
+                                st.session_state["olh_pending_sel_atleta"] = ""
                         st.success("Campos preenchidos! Revise os números abaixo antes de salvar.")
                         st.rerun()
 
         # --- SELETOR RÁPIDO DE ATLETAS EXISTENTES ---
-        nomes_existentes = []
-        if not df_atual.empty and 'Nome' in df_atual.columns:
-            nomes_existentes = sorted(
-                [n for n in df_atual['Nome'].dropna().astype(str).str.strip().unique() if n],
-                key=str.lower
-            )
-
-        opcoes_atletas = [""] + nomes_existentes
-        if "olh_sel_atleta" not in st.session_state or st.session_state["olh_sel_atleta"] not in opcoes_atletas:
-            st.session_state["olh_sel_atleta"] = ""
-
         def _on_select_atleta():
             escolhido = st.session_state.get("olh_sel_atleta", "").strip()
             if not escolhido:
-                st.session_state["olh_nome"] = ""
+                st.session_state["olh_pending_nome"] = ""
                 st.session_state["olh_loaded_key"] = ""
                 sincronizar_form_atleta({})
                 return
 
-            st.session_state["olh_nome"] = escolhido
+            st.session_state["olh_pending_nome"] = escolhido
             chave = escolhido.lower()
             st.session_state["olh_loaded_key"] = chave
             if not df_atual.empty:
@@ -1177,8 +1194,8 @@ elif menu == "🔍 Olheiros (Cadastro)":
         c_busca, c_limpar = st.columns([4, 1])
         nome_in = c_busca.text_input("Nome do Atleta (Enter para buscar)", key="olh_nome").strip()
         if c_limpar.button("Limpar", use_container_width=True):
-            st.session_state["olh_sel_atleta"] = ""
-            st.session_state["olh_nome"] = ""
+            st.session_state["olh_pending_sel_atleta"] = ""
+            st.session_state["olh_pending_nome"] = ""
             st.session_state["olh_loaded_key"] = ""
             sincronizar_form_atleta({})
             st.rerun()
@@ -1193,7 +1210,7 @@ elif menu == "🔍 Olheiros (Cadastro)":
                     st.session_state["olh_loaded_key"] = chave_busca
                     nome_banco = str(jog_dados.get("Nome", nome_in)).strip()
                     if nome_banco in nomes_existentes:
-                        st.session_state["olh_sel_atleta"] = nome_banco
+                        st.session_state["olh_pending_sel_atleta"] = nome_banco
                     sincronizar_form_atleta(jog_dados)
                     st.rerun()
                 st.success("Dados carregados do banco.")
@@ -1280,7 +1297,7 @@ elif menu == "🔍 Olheiros (Cadastro)":
                     df_novo = calcular_participacoes(df_novo)
                     if salvar_aba("Jogadores", df_novo):
                         st.session_state["olh_loaded_key"] = nome_in.lower()
-                        st.session_state["olh_sel_atleta"] = nome_in
+                        st.session_state["olh_pending_sel_atleta"] = nome_in
                         st.success("Salvo com sucesso.")
                         st.rerun()
 
